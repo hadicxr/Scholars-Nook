@@ -55,8 +55,8 @@ void loadSampleData(Book books[], int &bookCount,
     books[2] = {3, "Clean Code", "Robert Martin", "Programming", 1};
     bookCount = 3;
 
-    members[0] = {1, "Ali Khan", "0300-1111111", 0, 1.0};
-    members[1] = {2, "Sara Ahmed", "0301-2222222", 0, 1.0};
+    members[0] = {1, "Abdul Hadi", "0300-1111111", 0, 1.0};
+    members[1] = {2, "Raahima Qureshi", "0301-2222222", 0, 1.0};
     memberCount = 2;
 
     issues[0] = {1, 1, 1, 12, 2026, 15, 12, 2026, false};
