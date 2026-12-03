@@ -1,12 +1,17 @@
 #include <iostream>
 #include <fstream>
 #include <string>
+#include <cstdlib>
 using namespace std;
 
 // ---------- Constants ----------
 const int MAX_BOOKS = 100;
 const int MAX_MEMBERS = 100;
 const int MAX_ISSUES = 500;
+
+const int MAX_TEXT_LENGTH = 50;     // longest allowed title/author/category
+const int MAX_ID = 999999;          // biggest allowed ID
+const int MAX_COPIES = 1000;        // biggest allowed number of copies
 
 const char DELIMITER = '|';
 const int MAX_FIELDS = 10;
@@ -81,7 +86,7 @@ void printIssue(Issue i) {
          << " | Returned: " << (i.returned ? "Yes" : "No") << endl;
 }
 
-// ---------- Small helpers for reading files ----------
+// ---------- Small helpers for checking text ----------
 // Takes: a string. Returns: true if it is 1 to 9 digits only (no minus sign).
 // Changes: nothing.
 bool isInteger(string s) {
@@ -105,6 +110,76 @@ bool isDecimal(string s) {
     return dots <= 1 && digits > 0;
 }
 
+// Takes: a string. Returns: true if it is empty or only spaces. Changes: nothing.
+bool isBlank(string s) {
+    for (int i = 0; i < (int)s.length(); i++) {
+        if (s[i] != ' ' && s[i] != '\t') return false;
+    }
+    return true;
+}
+
+// Takes: a string. Returns: true if it contains the file delimiter '|'.
+// Changes: nothing.
+bool containsDelimiter(string s) {
+    for (int i = 0; i < (int)s.length(); i++) {
+        if (s[i] == DELIMITER) return true;
+    }
+    return false;
+}
+
+// ---------- Input helpers (used by every module) ----------
+// Takes: nothing. Returns: one line typed by the user. Changes: nothing.
+// If the input stream ends (no more input), the program exits cleanly
+// instead of looping forever.
+string readLine() {
+    string line;
+    if (!getline(cin, line)) {
+        cout << "\nInput ended. Exiting." << endl;
+        exit(0);
+    }
+    return line;
+}
+
+// Takes: a prompt, and the smallest and largest allowed number.
+// Returns: a valid whole number. Keeps asking until the input is valid.
+int readInt(string prompt, int minValue, int maxValue) {
+    while (true) {
+        cout << prompt;
+        string s = readLine();
+        if (!isInteger(s)) {
+            cout << "Please enter a whole number using digits only." << endl;
+            continue;
+        }
+        int value = stoi(s);
+        if (value < minValue || value > maxValue) {
+            cout << "The number must be between " << minValue
+                 << " and " << maxValue << "." << endl;
+            continue;
+        }
+        return value;
+    }
+}
+
+// Takes: a prompt. Returns: text that is not empty, has no '|', and is not
+// too long. Keeps asking until the input is valid.
+string readText(string prompt) {
+    while (true) {
+        cout << prompt;
+        string s = readLine();
+        if (isBlank(s)) {
+            cout << "This field cannot be empty." << endl;
+        } else if (containsDelimiter(s)) {
+            cout << "This field cannot contain the '|' character." << endl;
+        } else if ((int)s.length() > MAX_TEXT_LENGTH) {
+            cout << "Too long. Maximum is " << MAX_TEXT_LENGTH
+                 << " characters." << endl;
+        } else {
+            return s;
+        }
+    }
+}
+
+// ---------- Helpers for reading files ----------
 // Takes: a line, and an array to fill (arrays are always changed in place).
 // Returns: how many fields the line has. Changes: fills fields[].
 int splitLine(string line, string fields[]) {
@@ -291,6 +366,147 @@ bool saveData(Book books[], int bookCount, Member members[], int memberCount,
     return ok;
 }
 
+// ---------- Books module ----------
+// Takes: books array and count by value (we only read), and an ID to find.
+// Returns: the position of the book in the array, or -1 if not found.
+// Changes: nothing.
+int findBookIndex(Book books[], int count, int id) {
+    for (int i = 0; i < count; i++) {
+        if (books[i].id == id) return i;
+    }
+    return -1;
+}
+
+// Takes: issues array and count by value, and a book ID.
+// Returns: true if someone currently has this book (issue not returned).
+// Changes: nothing.
+bool bookIsIssued(Issue issues[], int issueCount, int bookId) {
+    for (int i = 0; i < issueCount; i++) {
+        if (issues[i].bookId == bookId && !issues[i].returned) return true;
+    }
+    return false;
+}
+
+// Takes: books array and bookCount BY REFERENCE (a book is added).
+// Returns: nothing. Changes: books array and bookCount.
+void addBook(Book books[], int &bookCount) {
+    if (bookCount >= MAX_BOOKS) {
+        cout << "The library is full. Cannot add more books." << endl;
+        return;
+    }
+    cout << "\n--- Add Book ---" << endl;
+    int id = readInt("Book ID (1 to " + to_string(MAX_ID) + "): ", 1, MAX_ID);
+    if (findBookIndex(books, bookCount, id) != -1) {
+        cout << "A book with ID " << id << " already exists. Nothing added." << endl;
+        return;
+    }
+    string title = readText("Title: ");
+    string author = readText("Author: ");
+    string category = readText("Category: ");
+    int copies = readInt("Copies available (0 to " + to_string(MAX_COPIES) + "): ",
+                         0, MAX_COPIES);
+
+    books[bookCount].id = id;
+    books[bookCount].title = title;
+    books[bookCount].author = author;
+    books[bookCount].category = category;
+    books[bookCount].copiesAvailable = copies;
+    bookCount++;
+    cout << "Book added." << endl;
+}
+
+// Takes: books array and count by value (we only read them).
+// Returns: nothing. Changes: nothing (prints the list).
+void viewBooks(Book books[], int bookCount) {
+    cout << "\n--- All Books ---" << endl;
+    if (bookCount == 0) {
+        cout << "No books in the library yet." << endl;
+        return;
+    }
+    for (int i = 0; i < bookCount; i++) {
+        printBook(books[i]);
+    }
+}
+
+// Takes: books array (arrays are changed in place) and count by value.
+// Returns: nothing. Changes: one field of one book.
+void updateBook(Book books[], int bookCount) {
+    cout << "\n--- Update Book ---" << endl;
+    if (bookCount == 0) {
+        cout << "No books to update." << endl;
+        return;
+    }
+    int id = readInt("Book ID to update: ", 1, MAX_ID);
+    int index = findBookIndex(books, bookCount, id);
+    if (index == -1) {
+        cout << "No book with ID " << id << " found." << endl;
+        return;
+    }
+    cout << "Current record: ";
+    printBook(books[index]);
+    cout << "1. Title\n2. Author\n3. Category\n4. Copies available\n0. Cancel" << endl;
+    int choice = readInt("What do you want to change? ", 0, 4);
+
+    if (choice == 1) {
+        books[index].title = readText("New title: ");
+    } else if (choice == 2) {
+        books[index].author = readText("New author: ");
+    } else if (choice == 3) {
+        books[index].category = readText("New category: ");
+    } else if (choice == 4) {
+        books[index].copiesAvailable = readInt(
+            "New copies available (0 to " + to_string(MAX_COPIES) + "): ",
+            0, MAX_COPIES);
+    } else {
+        cout << "Update cancelled." << endl;
+        return;
+    }
+    cout << "Book updated." << endl;
+}
+
+// Takes: books array and bookCount BY REFERENCE (a book is removed),
+// and the issues array and count by value (we only read them).
+// Returns: nothing. Changes: books array and bookCount.
+void deleteBook(Book books[], int &bookCount, Issue issues[], int issueCount) {
+    cout << "\n--- Delete Book ---" << endl;
+    if (bookCount == 0) {
+        cout << "No books to delete." << endl;
+        return;
+    }
+    int id = readInt("Book ID to delete: ", 1, MAX_ID);
+    int index = findBookIndex(books, bookCount, id);
+    if (index == -1) {
+        cout << "No book with ID " << id << " found." << endl;
+        return;
+    }
+    if (bookIsIssued(issues, issueCount, id)) {
+        cout << "This book is currently issued. Cannot delete it." << endl;
+        return;
+    }
+    // Move every later book one place to the left to close the gap.
+    for (int i = index; i < bookCount - 1; i++) {
+        books[i] = books[i + 1];
+    }
+    bookCount--;
+    cout << "Book deleted." << endl;
+}
+
+// Takes: all book data. Shows the books menu until the user chooses 0.
+// Changes: books and bookCount (through the functions it calls).
+void booksMenu(Book books[], int &bookCount, Issue issues[], int issueCount) {
+    while (true) {
+        cout << "\n=== Books Menu ===" << endl;
+        cout << "1. Add book\n2. View all books\n3. Update book\n"
+             << "4. Delete book\n0. Back" << endl;
+        int choice = readInt("Choose: ", 0, 4);
+        if (choice == 1) addBook(books, bookCount);
+        else if (choice == 2) viewBooks(books, bookCount);
+        else if (choice == 3) updateBook(books, bookCount);
+        else if (choice == 4) deleteBook(books, bookCount, issues, issueCount);
+        else return;
+    }
+}
+
 // ---------- Main ----------
 int main() {
     Book books[MAX_BOOKS];
@@ -306,11 +522,17 @@ int main() {
         saveData(books, bookCount, members, memberCount, issues, issueCount);
     }
 
-    cout << "\n=== Books ===" << endl;
-    for (int i = 0; i < bookCount; i++) printBook(books[i]);
-    cout << "\n=== Members ===" << endl;
-    for (int i = 0; i < memberCount; i++) printMember(members[i]);
-    cout << "\n=== Issues ===" << endl;
-    for (int i = 0; i < issueCount; i++) printIssue(issues[i]);
+    while (true) {
+        cout << "\n=== Library Management System ===" << endl;
+        cout << "1. Books\n0. Save and exit" << endl;
+        int choice = readInt("Choose: ", 0, 1);
+        if (choice == 1) {
+            booksMenu(books, bookCount, issues, issueCount);
+        } else {
+            saveData(books, bookCount, members, memberCount, issues, issueCount);
+            cout << "Data saved. Goodbye." << endl;
+            break;
+        }
+    }
     return 0;
 }
