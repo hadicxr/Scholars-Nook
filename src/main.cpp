@@ -21,6 +21,13 @@ const int LOAN_DAYS = 14;             // days a member may keep a book
 const int MIN_YEAR = 2000;            // earliest year we accept
 const int MAX_YEAR = 2100;            // latest year we accept
 
+// Fine rules (see the fine rules table in the docs)
+const double BASE_FINE_PER_DAY = 10.0;     // Rs per day late at the normal rate
+const int WARNING_LIMIT = 3;               // at this many warnings the rate starts rising
+const int FINE_INCREASE_PERCENT = 25;      // each step adds this % of the base rate
+const int WARNING_REDUCTION_ON_TIME = 1;   // warnings removed by one on-time return
+const double MAX_FINE_MULTIPLIER = 3.0;    // the multiplier never goes above this
+
 const char DELIMITER = '|';
 const int MAX_FIELDS = 10;
 const string BOOKS_FILE = "data/books.txt";
@@ -888,6 +895,45 @@ void readDate(string label, int &day, int &month, int &year) {
     }
 }
 
+// ---------- Fine rules ----------
+// Takes: a warning count by value. Returns: the fine multiplier for that many
+// warnings. Below WARNING_LIMIT the multiplier is 1.0. At the limit it rises by
+// FINE_INCREASE_PERCENT percent of the base rate, and again for each extra
+// warning, up to MAX_FINE_MULTIPLIER. Changes: nothing.
+double multiplierForWarnings(int warnings) {
+    if (warnings < WARNING_LIMIT) {
+        return DEFAULT_FINE_MULTIPLIER;
+    }
+    int steps = warnings - WARNING_LIMIT + 1;
+    double multiplier = DEFAULT_FINE_MULTIPLIER
+                        + steps * (FINE_INCREASE_PERCENT / 100.0);
+    if (multiplier > MAX_FINE_MULTIPLIER) {
+        multiplier = MAX_FINE_MULTIPLIER;
+    }
+    return multiplier;
+}
+
+// Takes: days late and the member's multiplier, both by value.
+// Returns: the fine in rupees (0 if the book is not late). Changes: nothing.
+double calculateFine(int daysLate, double multiplier) {
+    if (daysLate <= 0) return 0;
+    return daysLate * BASE_FINE_PER_DAY * multiplier;
+}
+
+// Takes: one Member BY REFERENCE (we change it) and whether the return was late.
+// Returns: nothing. Changes: the member's warnings and fine multiplier.
+// A late return adds a warning. An on-time return removes
+// WARNING_REDUCTION_ON_TIME warnings (never going below 0).
+void updateMemberAfterReturn(Member &m, bool wasLate) {
+    if (wasLate) {
+        m.warnings++;
+    } else {
+        m.warnings = m.warnings - WARNING_REDUCTION_ON_TIME;
+        if (m.warnings < 0) m.warnings = 0;
+    }
+    m.fineMultiplier = multiplierForWarnings(m.warnings);
+}
+
 // ---------- Issue and return module ----------
 // Takes: issues array and count by value, a member ID and a book ID.
 // Returns: the position of the issue that member has not returned yet for
@@ -953,11 +999,13 @@ void issueBook(Book books[], int bookCount, Member members[], int memberCount,
          << dueYear << endl;
 }
 
-// Takes: books and issues arrays (changed in place) and the issue count by value.
-// Returns: nothing. Changes: marks the issue as returned and adds one copy back.
-// The fine and warnings are added in a later step; for now we only report
-// how many days late the book is.
-void returnBook(Book books[], int bookCount, Issue issues[], int issueCount) {
+// Takes: books, members and issues arrays (changed in place) and the counts by value.
+// Returns: nothing. Changes: marks the issue as returned, adds one copy back,
+// and updates the member's warnings and fine multiplier.
+// The fine is worked out BEFORE the member is updated, so a member is charged
+// at the rate they had when they returned the book.
+void returnBook(Book books[], int bookCount, Member members[], int memberCount,
+                Issue issues[], int issueCount) {
     cout << "\n--- Return Book ---" << endl;
     int memberId = readInt("Member ID: ", 1, MAX_ID);
     int bookId = readInt("Book ID: ", 1, MAX_ID);
@@ -989,11 +1037,29 @@ void returnBook(Book books[], int bookCount, Issue issues[], int issueCount) {
         books[bookIndex].copiesAvailable++;
     }
 
-    if (daysLate > 0) {
-        cout << "Book returned " << daysLate << " day(s) late." << endl;
-    } else {
-        cout << "Book returned on time." << endl;
+    int memberIndex = findMemberIndex(members, memberCount, memberId);
+    if (memberIndex == -1) {
+        // Should not happen, because members with books out cannot be deleted.
+        cout << "Book returned. Member not found, so no fine was applied." << endl;
+        return;
     }
+
+    int warningsBefore = members[memberIndex].warnings;
+    double multiplier = multiplierForWarnings(warningsBefore);
+    bool wasLate = (daysLate > 0);
+
+    if (wasLate) {
+        double fine = calculateFine(daysLate, multiplier);
+        cout << "Book returned " << daysLate << " day(s) late." << endl;
+        cout << "Fine: Rs " << fine << " (" << daysLate << " days x Rs "
+             << BASE_FINE_PER_DAY << " x " << multiplier << ")" << endl;
+    } else {
+        cout << "Book returned on time. No fine." << endl;
+    }
+
+    updateMemberAfterReturn(members[memberIndex], wasLate);
+    cout << "Warnings: " << warningsBefore << " -> " << members[memberIndex].warnings
+         << " | Fine multiplier now: x" << members[memberIndex].fineMultiplier << endl;
 }
 
 // Takes: all data. Shows the issue and return menu until the user chooses 0.
@@ -1007,7 +1073,7 @@ void issueReturnMenu(Book books[], int bookCount, Member members[], int memberCo
         if (choice == 1) {
             issueBook(books, bookCount, members, memberCount, issues, issueCount);
         } else if (choice == 2) {
-            returnBook(books, bookCount, issues, issueCount);
+            returnBook(books, bookCount, members, memberCount, issues, issueCount);
         } else {
             return;
         }
