@@ -1014,6 +1014,103 @@ void issueReturnMenu(Book books[], int bookCount, Member members[], int memberCo
     }
 }
 
+// ---------- Issued and overdue reports ----------
+// Takes: books array and count by value, and a book ID.
+// Returns: the book's title, or "(unknown book)" if it is not found.
+// Changes: nothing.
+string getBookTitle(Book books[], int bookCount, int bookId) {
+    int index = findBookIndex(books, bookCount, bookId);
+    if (index == -1) return "(unknown book)";
+    return books[index].title;
+}
+
+// Takes: members array and count by value, and a member ID.
+// Returns: the member's name, or "(unknown member)" if not found.
+// Changes: nothing.
+string getMemberName(Member members[], int memberCount, int memberId) {
+    int index = findMemberIndex(members, memberCount, memberId);
+    if (index == -1) return "(unknown member)";
+    return members[index].name;
+}
+
+// Takes: one issue by value, plus the books and members arrays and counts.
+// Returns: nothing. Changes: nothing (prints one line).
+void printIssueDetails(Issue i, Book books[], int bookCount,
+                       Member members[], int memberCount) {
+    cout << getMemberName(members, memberCount, i.memberId) << " (ID " << i.memberId
+         << ") has \"" << getBookTitle(books, bookCount, i.bookId) << "\" (ID "
+         << i.bookId << ") | Issued " << i.issueDay << "/" << i.issueMonth << "/"
+         << i.issueYear << " | Due " << i.dueDay << "/" << i.dueMonth << "/"
+         << i.dueYear;
+}
+
+// Takes: all data by value (we only read it). Returns: nothing.
+// Changes: nothing (prints every issue that has not been returned).
+void viewIssuedBooks(Book books[], int bookCount, Member members[], int memberCount,
+                     Issue issues[], int issueCount) {
+    cout << "\n--- Books Currently Issued ---" << endl;
+    int found = 0;
+    for (int i = 0; i < issueCount; i++) {
+        if (!issues[i].returned) {
+            printIssueDetails(issues[i], books, bookCount, members, memberCount);
+            cout << endl;
+            found++;
+        }
+    }
+    if (found == 0) {
+        cout << "No books are currently issued." << endl;
+    } else {
+        cout << found << " book(s) currently issued." << endl;
+    }
+}
+
+// Takes: all data by value (we only read it). Asks for today's date.
+// Returns: nothing. Changes: nothing (prints every unreturned issue whose
+// due date is before today, with the number of days overdue).
+void viewOverdueBooks(Book books[], int bookCount, Member members[], int memberCount,
+                      Issue issues[], int issueCount) {
+    cout << "\n--- Overdue Books ---" << endl;
+    int day, month, year;
+    readDate("Today's date:", day, month, year);
+    int todayCount = dateToDayCount(day, month, year);
+
+    int found = 0;
+    for (int i = 0; i < issueCount; i++) {
+        if (issues[i].returned) continue;
+        int dueCount = dateToDayCount(issues[i].dueDay, issues[i].dueMonth,
+                                      issues[i].dueYear);
+        int daysOverdue = todayCount - dueCount;
+        if (daysOverdue > 0) {
+            printIssueDetails(issues[i], books, bookCount, members, memberCount);
+            cout << " | " << daysOverdue << " day(s) overdue" << endl;
+            found++;
+        }
+    }
+    if (found == 0) {
+        cout << "No overdue books on that date." << endl;
+    } else {
+        cout << found << " overdue book(s)." << endl;
+    }
+}
+
+// Takes: all data by value. Shows the reports menu until the user chooses 0.
+// Changes: nothing (reports only display).
+void reportsMenu(Book books[], int bookCount, Member members[], int memberCount,
+                 Issue issues[], int issueCount) {
+    while (true) {
+        cout << "\n=== Issued and Overdue Reports ===" << endl;
+        cout << "1. View all issued books\n2. View overdue books\n0. Back" << endl;
+        int choice = readInt("Choose: ", 0, 2);
+        if (choice == 1) {
+            viewIssuedBooks(books, bookCount, members, memberCount, issues, issueCount);
+        } else if (choice == 2) {
+            viewOverdueBooks(books, bookCount, members, memberCount, issues, issueCount);
+        } else {
+            return;
+        }
+    }
+}
+
 // ---------- Main ----------
 int main() {
     Book books[MAX_BOOKS];
@@ -1032,8 +1129,9 @@ int main() {
     while (true) {
         cout << "\n=== Library Management System ===" << endl;
         cout << "1. Books\n2. Members\n3. Search and sort books\n"
-             << "4. Issue and return\n0. Save and exit" << endl;
-        int choice = readInt("Choose: ", 0, 4);
+             << "4. Issue and return\n5. Issued and overdue reports\n"
+             << "0. Save and exit" << endl;
+        int choice = readInt("Choose: ", 0, 5);
         if (choice == 1) {
             booksMenu(books, bookCount, issues, issueCount);
         } else if (choice == 2) {
@@ -1042,6 +1140,8 @@ int main() {
             searchSortMenu(books, bookCount);
         } else if (choice == 4) {
             issueReturnMenu(books, bookCount, members, memberCount, issues, issueCount);
+        } else if (choice == 5) {
+            reportsMenu(books, bookCount, members, memberCount, issues, issueCount);
         } else {
             saveData(books, bookCount, members, memberCount, issues, issueCount);
             cout << "Data saved. Goodbye." << endl;
