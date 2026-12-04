@@ -15,6 +15,8 @@ const int MAX_COPIES = 1000;        // biggest allowed number of copies
 const int MIN_CONTACT_LENGTH = 7;   // shortest allowed contact number
 const int MAX_CONTACT_LENGTH = 20;  // longest allowed contact number
 const double DEFAULT_FINE_MULTIPLIER = 1.0;   // new members pay the normal rate
+const int SORT_BY_TITLE = 1;          // sort mode: A to Z by title
+const int SORT_BY_AVAILABILITY = 2;   // sort mode: most copies first
 
 const char DELIMITER = '|';
 const int MAX_FIELDS = 10;
@@ -510,6 +512,146 @@ void booksMenu(Book books[], int &bookCount, Issue issues[], int issueCount) {
     }
 }
 
+// ---------- Search and sort module ----------
+// Takes: a string by value (we work on a copy).
+// Returns: the same text in lowercase. Changes: nothing.
+string toLowerText(string s) {
+    for (int i = 0; i < (int)s.length(); i++) {
+        if (s[i] >= 'A' && s[i] <= 'Z') {
+            s[i] = s[i] + ('a' - 'A');   // 'a' and 'A' are 32 apart
+        }
+    }
+    return s;
+}
+
+// Takes: the text to look in, and the pattern to look for (both by value).
+// Returns: true if the pattern appears anywhere inside the text,
+// ignoring upper/lower case. Changes: nothing.
+bool containsText(string text, string pattern) {
+    text = toLowerText(text);
+    pattern = toLowerText(pattern);
+    int textLength = text.length();
+    int patternLength = pattern.length();
+    if (patternLength == 0 || patternLength > textLength) return false;
+
+    // Try every starting position in the text.
+    for (int start = 0; start <= textLength - patternLength; start++) {
+        bool matches = true;
+        for (int j = 0; j < patternLength; j++) {
+            if (text[start + j] != pattern[j]) {
+                matches = false;
+                break;
+            }
+        }
+        if (matches) return true;
+    }
+    return false;
+}
+
+// Takes: books array and count by value (we only read them).
+// Returns: nothing. Changes: nothing (prints the book with the given ID).
+void searchBooksById(Book books[], int bookCount) {
+    cout << "\n--- Search by ID ---" << endl;
+    int id = readInt("Book ID: ", 1, MAX_ID);
+    int index = findBookIndex(books, bookCount, id);
+    if (index == -1) {
+        cout << "No book with ID " << id << " found." << endl;
+    } else {
+        printBook(books[index]);
+    }
+}
+
+// Takes: books array and count by value, and a mode: true searches titles,
+// false searches authors. Returns: nothing. Changes: nothing (prints matches).
+void searchBooksByText(Book books[], int bookCount, bool searchTitle) {
+    if (searchTitle) {
+        cout << "\n--- Search by Title ---" << endl;
+    } else {
+        cout << "\n--- Search by Author ---" << endl;
+    }
+    string pattern = readText("Search for: ");
+    int found = 0;
+    for (int i = 0; i < bookCount; i++) {
+        string field = searchTitle ? books[i].title : books[i].author;
+        if (containsText(field, pattern)) {
+            printBook(books[i]);
+            found++;
+        }
+    }
+    if (found == 0) {
+        cout << "No matching books found." << endl;
+    } else {
+        cout << found << " book(s) found." << endl;
+    }
+}
+
+// Takes: two books by value and a sort mode.
+// Returns: true if a should come AFTER b (they are in the wrong order).
+// Changes: nothing.
+bool booksOutOfOrder(Book a, Book b, int mode) {
+    if (mode == SORT_BY_TITLE) {
+        return toLowerText(a.title) > toLowerText(b.title);
+    }
+    // Availability: more copies first, so a is wrong if it has fewer copies.
+    return a.copiesAvailable < b.copiesAvailable;
+}
+
+// Takes: an array and its count, and a sort mode. The array is changed in
+// place. Returns: nothing. Changes: the order of the array.
+// Algorithm: bubble sort. Compare neighbours and swap them if they are in the
+// wrong order. After each pass the last unsorted item is in its final place.
+void bubbleSortBooks(Book arr[], int count, int mode) {
+    for (int pass = 0; pass < count - 1; pass++) {
+        for (int i = 0; i < count - 1 - pass; i++) {
+            if (booksOutOfOrder(arr[i], arr[i + 1], mode)) {
+                Book temp = arr[i];
+                arr[i] = arr[i + 1];
+                arr[i + 1] = temp;
+            }
+        }
+    }
+}
+
+// Takes: books array and count by value, and a sort mode.
+// Returns: nothing. Changes: nothing in the real list. We sort a COPY so the
+// saved order of the library is not disturbed.
+void showSortedBooks(Book books[], int bookCount, int mode) {
+    if (mode == SORT_BY_TITLE) {
+        cout << "\n--- Books sorted by title (A to Z) ---" << endl;
+    } else {
+        cout << "\n--- Books sorted by availability (most copies first) ---" << endl;
+    }
+    if (bookCount == 0) {
+        cout << "No books in the library yet." << endl;
+        return;
+    }
+    Book sorted[MAX_BOOKS];
+    for (int i = 0; i < bookCount; i++) {
+        sorted[i] = books[i];
+    }
+    bubbleSortBooks(sorted, bookCount, mode);
+    for (int i = 0; i < bookCount; i++) {
+        printBook(sorted[i]);
+    }
+}
+
+// Takes: books array and count by value. Shows the search and sort menu until
+// the user chooses 0. Changes: nothing (searching and sorting only display).
+void searchSortMenu(Book books[], int bookCount) {
+    while (true) {
+        cout << "\n=== Search and Sort Books ===" << endl;
+        cout << "1. Search by ID\n2. Search by title\n3. Search by author\n"
+             << "4. Sort by title\n5. Sort by availability\n0. Back" << endl;
+        int choice = readInt("Choose: ", 0, 5);
+        if (choice == 1) searchBooksById(books, bookCount);
+        else if (choice == 2) searchBooksByText(books, bookCount, true);
+        else if (choice == 3) searchBooksByText(books, bookCount, false);
+        else if (choice == 4) showSortedBooks(books, bookCount, SORT_BY_TITLE);
+        else if (choice == 5) showSortedBooks(books, bookCount, SORT_BY_AVAILABILITY);
+        else return;
+    }
+}
+
 // ---------- Members module ----------
 // Takes: a string. Returns: true if it is a valid contact number: only digits,
 // '-' and '+', with a length between MIN_CONTACT_LENGTH and MAX_CONTACT_LENGTH.
@@ -687,12 +829,14 @@ int main() {
 
     while (true) {
         cout << "\n=== Library Management System ===" << endl;
-        cout << "1. Books\n2. Members\n0. Save and exit" << endl;
-        int choice = readInt("Choose: ", 0, 2);
+        cout << "1. Books\n2. Members\n3. Search and sort books\n0. Save and exit" << endl;
+        int choice = readInt("Choose: ", 0, 3);
         if (choice == 1) {
             booksMenu(books, bookCount, issues, issueCount);
         } else if (choice == 2) {
             membersMenu(members, memberCount, issues, issueCount);
+        } else if (choice == 3) {
+            searchSortMenu(books, bookCount);
         } else {
             saveData(books, bookCount, members, memberCount, issues, issueCount);
             cout << "Data saved. Goodbye." << endl;
