@@ -17,6 +17,9 @@ const int MAX_CONTACT_LENGTH = 20;  // longest allowed contact number
 const double DEFAULT_FINE_MULTIPLIER = 1.0;   // new members pay the normal rate
 const int SORT_BY_TITLE = 1;          // sort mode: A to Z by title
 const int SORT_BY_AVAILABILITY = 2;   // sort mode: most copies first
+const int LOAN_DAYS = 14;             // days a member may keep a book
+const int MIN_YEAR = 2000;            // earliest year we accept
+const int MAX_YEAR = 2100;            // latest year we accept
 
 const char DELIMITER = '|';
 const int MAX_FIELDS = 10;
@@ -812,6 +815,205 @@ void membersMenu(Member members[], int &memberCount, Issue issues[], int issueCo
     }
 }
 
+// ---------- Dates ----------
+// Takes: a year. Returns: true if it is a leap year. Changes: nothing.
+// Rule: divisible by 4, except century years, which must be divisible by 400.
+bool isLeapYear(int year) {
+    return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+}
+
+// Takes: a month (1 to 12) and a year. Returns: how many days that month has.
+// Changes: nothing.
+int daysInMonth(int month, int year) {
+    if (month == 2) {
+        return isLeapYear(year) ? 29 : 28;
+    }
+    if (month == 4 || month == 6 || month == 9 || month == 11) {
+        return 30;
+    }
+    return 31;
+}
+
+// Takes: day, month, year by value. Returns: true if the date really exists
+// (for example 31/4/2026 does not). Changes: nothing.
+bool isValidDate(int day, int month, int year) {
+    if (year < MIN_YEAR || year > MAX_YEAR) return false;
+    if (month < 1 || month > 12) return false;
+    return day >= 1 && day <= daysInMonth(month, year);
+}
+
+// Takes: day, month, year by value. Returns: the number of days since
+// 1 January of MIN_YEAR (that day counts as 1). Changes: nothing.
+int dateToDayCount(int day, int month, int year) {
+    int total = 0;
+    for (int y = MIN_YEAR; y < year; y++) {          // all full years before
+        total += isLeapYear(y) ? 366 : 365;
+    }
+    for (int m = 1; m < month; m++) {                // all full months this year
+        total += daysInMonth(m, year);
+    }
+    total += day;                                    // days in this month
+    return total;
+}
+
+// Takes: day, month, year BY REFERENCE (we change them) and a number of days.
+// Returns: nothing. Changes: moves the date forward by that many days,
+// one day at a time, rolling over to the next month or year when needed.
+void addDaysToDate(int &day, int &month, int &year, int daysToAdd) {
+    for (int i = 0; i < daysToAdd; i++) {
+        day++;
+        if (day > daysInMonth(month, year)) {
+            day = 1;
+            month++;
+            if (month > 12) {
+                month = 1;
+                year++;
+            }
+        }
+    }
+}
+
+// Takes: a label to show, and day, month, year BY REFERENCE (we fill them).
+// Returns: nothing. Changes: day, month, year. Keeps asking until the
+// date is a real date.
+void readDate(string label, int &day, int &month, int &year) {
+    while (true) {
+        cout << label << endl;
+        day = readInt("  Day (1-31): ", 1, 31);
+        month = readInt("  Month (1-12): ", 1, 12);
+        year = readInt("  Year (" + to_string(MIN_YEAR) + "-" + to_string(MAX_YEAR) + "): ",
+                       MIN_YEAR, MAX_YEAR);
+        if (isValidDate(day, month, year)) return;
+        cout << "That date does not exist. Please enter it again." << endl;
+    }
+}
+
+// ---------- Issue and return module ----------
+// Takes: issues array and count by value, a member ID and a book ID.
+// Returns: the position of the issue that member has not returned yet for
+// that book, or -1 if there is none. Changes: nothing.
+int findActiveIssueIndex(Issue issues[], int issueCount, int memberId, int bookId) {
+    for (int i = 0; i < issueCount; i++) {
+        if (issues[i].memberId == memberId && issues[i].bookId == bookId
+            && !issues[i].returned) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// Takes: books, members and issues arrays; the book and member counts by value;
+// issueCount BY REFERENCE (a new issue is added).
+// Returns: nothing. Changes: one book's copies, issues array and issueCount.
+void issueBook(Book books[], int bookCount, Member members[], int memberCount,
+               Issue issues[], int &issueCount) {
+    cout << "\n--- Issue Book ---" << endl;
+    if (issueCount >= MAX_ISSUES) {
+        cout << "The issue records are full. Cannot issue more books." << endl;
+        return;
+    }
+    int memberId = readInt("Member ID: ", 1, MAX_ID);
+    if (findMemberIndex(members, memberCount, memberId) == -1) {
+        cout << "No member with ID " << memberId << " found." << endl;
+        return;
+    }
+    int bookId = readInt("Book ID: ", 1, MAX_ID);
+    int bookIndex = findBookIndex(books, bookCount, bookId);
+    if (bookIndex == -1) {
+        cout << "No book with ID " << bookId << " found." << endl;
+        return;
+    }
+    if (books[bookIndex].copiesAvailable <= 0) {
+        cout << "No copies of this book are available right now." << endl;
+        return;
+    }
+    if (findActiveIssueIndex(issues, issueCount, memberId, bookId) != -1) {
+        cout << "This member already has this book. Cannot issue it again." << endl;
+        return;
+    }
+
+    int day, month, year;
+    readDate("Issue date (today):", day, month, year);
+    int dueDay = day, dueMonth = month, dueYear = year;
+    addDaysToDate(dueDay, dueMonth, dueYear, LOAN_DAYS);
+
+    issues[issueCount].memberId = memberId;
+    issues[issueCount].bookId = bookId;
+    issues[issueCount].issueDay = day;
+    issues[issueCount].issueMonth = month;
+    issues[issueCount].issueYear = year;
+    issues[issueCount].dueDay = dueDay;
+    issues[issueCount].dueMonth = dueMonth;
+    issues[issueCount].dueYear = dueYear;
+    issues[issueCount].returned = false;
+    issueCount++;
+
+    books[bookIndex].copiesAvailable--;
+    cout << "Book issued. Due date: " << dueDay << "/" << dueMonth << "/"
+         << dueYear << endl;
+}
+
+// Takes: books and issues arrays (changed in place) and the issue count by value.
+// Returns: nothing. Changes: marks the issue as returned and adds one copy back.
+// The fine and warnings are added in a later step; for now we only report
+// how many days late the book is.
+void returnBook(Book books[], int bookCount, Issue issues[], int issueCount) {
+    cout << "\n--- Return Book ---" << endl;
+    int memberId = readInt("Member ID: ", 1, MAX_ID);
+    int bookId = readInt("Book ID: ", 1, MAX_ID);
+    int issueIndex = findActiveIssueIndex(issues, issueCount, memberId, bookId);
+    if (issueIndex == -1) {
+        cout << "No active issue found for that member and book." << endl;
+        return;
+    }
+
+    int day, month, year;
+    readDate("Return date (today):", day, month, year);
+    int returnCount = dateToDayCount(day, month, year);
+    int issueCountDays = dateToDayCount(issues[issueIndex].issueDay,
+                                        issues[issueIndex].issueMonth,
+                                        issues[issueIndex].issueYear);
+    if (returnCount < issueCountDays) {
+        cout << "The return date cannot be before the issue date. Nothing changed."
+             << endl;
+        return;
+    }
+    int dueCount = dateToDayCount(issues[issueIndex].dueDay,
+                                  issues[issueIndex].dueMonth,
+                                  issues[issueIndex].dueYear);
+    int daysLate = returnCount - dueCount;
+
+    issues[issueIndex].returned = true;
+    int bookIndex = findBookIndex(books, bookCount, bookId);
+    if (bookIndex != -1) {
+        books[bookIndex].copiesAvailable++;
+    }
+
+    if (daysLate > 0) {
+        cout << "Book returned " << daysLate << " day(s) late." << endl;
+    } else {
+        cout << "Book returned on time." << endl;
+    }
+}
+
+// Takes: all data. Shows the issue and return menu until the user chooses 0.
+// Changes: books, issues and issueCount (through the functions it calls).
+void issueReturnMenu(Book books[], int bookCount, Member members[], int memberCount,
+                     Issue issues[], int &issueCount) {
+    while (true) {
+        cout << "\n=== Issue and Return ===" << endl;
+        cout << "1. Issue a book\n2. Return a book\n0. Back" << endl;
+        int choice = readInt("Choose: ", 0, 2);
+        if (choice == 1) {
+            issueBook(books, bookCount, members, memberCount, issues, issueCount);
+        } else if (choice == 2) {
+            returnBook(books, bookCount, issues, issueCount);
+        } else {
+            return;
+        }
+    }
+}
+
 // ---------- Main ----------
 int main() {
     Book books[MAX_BOOKS];
@@ -829,14 +1031,17 @@ int main() {
 
     while (true) {
         cout << "\n=== Library Management System ===" << endl;
-        cout << "1. Books\n2. Members\n3. Search and sort books\n0. Save and exit" << endl;
-        int choice = readInt("Choose: ", 0, 3);
+        cout << "1. Books\n2. Members\n3. Search and sort books\n"
+             << "4. Issue and return\n0. Save and exit" << endl;
+        int choice = readInt("Choose: ", 0, 4);
         if (choice == 1) {
             booksMenu(books, bookCount, issues, issueCount);
         } else if (choice == 2) {
             membersMenu(members, memberCount, issues, issueCount);
         } else if (choice == 3) {
             searchSortMenu(books, bookCount);
+        } else if (choice == 4) {
+            issueReturnMenu(books, bookCount, members, memberCount, issues, issueCount);
         } else {
             saveData(books, bookCount, members, memberCount, issues, issueCount);
             cout << "Data saved. Goodbye." << endl;
