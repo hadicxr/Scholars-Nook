@@ -12,6 +12,9 @@ const int MAX_ISSUES = 500;
 const int MAX_TEXT_LENGTH = 50;     // longest allowed title/author/category
 const int MAX_ID = 999999;          // biggest allowed ID
 const int MAX_COPIES = 1000;        // biggest allowed number of copies
+const int MIN_CONTACT_LENGTH = 7;   // shortest allowed contact number
+const int MAX_CONTACT_LENGTH = 20;  // longest allowed contact number
+const double DEFAULT_FINE_MULTIPLIER = 1.0;   // new members pay the normal rate
 
 const char DELIMITER = '|';
 const int MAX_FIELDS = 10;
@@ -55,8 +58,8 @@ void loadSampleData(Book books[], int &bookCount,
     books[2] = {3, "Clean Code", "Robert Martin", "Programming", 1};
     bookCount = 3;
 
-    members[0] = {1, "Abdul Hadi", "0300-1111111", 0, 1.0};
-    members[1] = {2, "Raahima Qureshi", "0301-2222222", 0, 1.0};
+    members[0] = {1, "Abdul Hadi", "0300-4444444", 0, 1.0};
+    members[1] = {2, "Labiba Aurangzeb", "0301-2222222", 0, 1.0};
     memberCount = 2;
 
     issues[0] = {1, 1, 1, 12, 2026, 15, 12, 2026, false};
@@ -507,6 +510,166 @@ void booksMenu(Book books[], int &bookCount, Issue issues[], int issueCount) {
     }
 }
 
+// ---------- Members module ----------
+// Takes: a string. Returns: true if it is a valid contact number: only digits,
+// '-' and '+', with a length between MIN_CONTACT_LENGTH and MAX_CONTACT_LENGTH.
+// Changes: nothing.
+bool isValidContact(string s) {
+    if ((int)s.length() < MIN_CONTACT_LENGTH || (int)s.length() > MAX_CONTACT_LENGTH) {
+        return false;
+    }
+    for (int i = 0; i < (int)s.length(); i++) {
+        bool isDigit = (s[i] >= '0' && s[i] <= '9');
+        if (!isDigit && s[i] != '-' && s[i] != '+') return false;
+    }
+    return true;
+}
+
+// Takes: a prompt. Returns: a valid contact number.
+// Keeps asking until the input is valid.
+string readContact(string prompt) {
+    while (true) {
+        cout << prompt;
+        string s = readLine();
+        if (isValidContact(s)) return s;
+        cout << "Contact must be " << MIN_CONTACT_LENGTH << " to "
+             << MAX_CONTACT_LENGTH << " characters, using only digits, '-' and '+'."
+             << endl;
+    }
+}
+
+// Takes: members array and count by value (we only read), and an ID to find.
+// Returns: the position of the member in the array, or -1 if not found.
+// Changes: nothing.
+int findMemberIndex(Member members[], int count, int id) {
+    for (int i = 0; i < count; i++) {
+        if (members[i].id == id) return i;
+    }
+    return -1;
+}
+
+// Takes: issues array and count by value, and a member ID.
+// Returns: true if this member currently has a book (issue not returned).
+// Changes: nothing.
+bool memberHasIssuedBooks(Issue issues[], int issueCount, int memberId) {
+    for (int i = 0; i < issueCount; i++) {
+        if (issues[i].memberId == memberId && !issues[i].returned) return true;
+    }
+    return false;
+}
+
+// Takes: members array and memberCount BY REFERENCE (a member is added).
+// Returns: nothing. Changes: members array and memberCount.
+void registerMember(Member members[], int &memberCount) {
+    if (memberCount >= MAX_MEMBERS) {
+        cout << "Member list is full. Cannot register more members." << endl;
+        return;
+    }
+    cout << "\n--- Register Member ---" << endl;
+    int id = readInt("Member ID (1 to " + to_string(MAX_ID) + "): ", 1, MAX_ID);
+    if (findMemberIndex(members, memberCount, id) != -1) {
+        cout << "A member with ID " << id << " already exists. Nothing added." << endl;
+        return;
+    }
+    string name = readText("Name: ");
+    string contact = readContact("Contact number: ");
+
+    members[memberCount].id = id;
+    members[memberCount].name = name;
+    members[memberCount].contact = contact;
+    members[memberCount].warnings = 0;
+    members[memberCount].fineMultiplier = DEFAULT_FINE_MULTIPLIER;
+    memberCount++;
+    cout << "Member registered." << endl;
+}
+
+// Takes: members array and count by value (we only read them).
+// Returns: nothing. Changes: nothing (prints the list).
+void viewMembers(Member members[], int memberCount) {
+    cout << "\n--- All Members ---" << endl;
+    if (memberCount == 0) {
+        cout << "No members registered yet." << endl;
+        return;
+    }
+    for (int i = 0; i < memberCount; i++) {
+        printMember(members[i]);
+    }
+}
+
+// Takes: members array (arrays are changed in place) and count by value.
+// Returns: nothing. Changes: the name or contact of one member.
+// Warnings and the fine multiplier are not edited here; the fine rules do that.
+void updateMember(Member members[], int memberCount) {
+    cout << "\n--- Update Member ---" << endl;
+    if (memberCount == 0) {
+        cout << "No members to update." << endl;
+        return;
+    }
+    int id = readInt("Member ID to update: ", 1, MAX_ID);
+    int index = findMemberIndex(members, memberCount, id);
+    if (index == -1) {
+        cout << "No member with ID " << id << " found." << endl;
+        return;
+    }
+    cout << "Current record: ";
+    printMember(members[index]);
+    cout << "1. Name\n2. Contact\n0. Cancel" << endl;
+    int choice = readInt("What do you want to change? ", 0, 2);
+
+    if (choice == 1) {
+        members[index].name = readText("New name: ");
+    } else if (choice == 2) {
+        members[index].contact = readContact("New contact number: ");
+    } else {
+        cout << "Update cancelled." << endl;
+        return;
+    }
+    cout << "Member updated." << endl;
+}
+
+// Takes: members array and memberCount BY REFERENCE (a member is removed),
+// and the issues array and count by value (we only read them).
+// Returns: nothing. Changes: members array and memberCount.
+void deleteMember(Member members[], int &memberCount, Issue issues[], int issueCount) {
+    cout << "\n--- Delete Member ---" << endl;
+    if (memberCount == 0) {
+        cout << "No members to delete." << endl;
+        return;
+    }
+    int id = readInt("Member ID to delete: ", 1, MAX_ID);
+    int index = findMemberIndex(members, memberCount, id);
+    if (index == -1) {
+        cout << "No member with ID " << id << " found." << endl;
+        return;
+    }
+    if (memberHasIssuedBooks(issues, issueCount, id)) {
+        cout << "This member still has books issued. Cannot delete." << endl;
+        return;
+    }
+    // Move every later member one place to the left to close the gap.
+    for (int i = index; i < memberCount - 1; i++) {
+        members[i] = members[i + 1];
+    }
+    memberCount--;
+    cout << "Member deleted." << endl;
+}
+
+// Takes: all member data. Shows the members menu until the user chooses 0.
+// Changes: members and memberCount (through the functions it calls).
+void membersMenu(Member members[], int &memberCount, Issue issues[], int issueCount) {
+    while (true) {
+        cout << "\n=== Members Menu ===" << endl;
+        cout << "1. Register member\n2. View all members\n3. Update member\n"
+             << "4. Delete member\n0. Back" << endl;
+        int choice = readInt("Choose: ", 0, 4);
+        if (choice == 1) registerMember(members, memberCount);
+        else if (choice == 2) viewMembers(members, memberCount);
+        else if (choice == 3) updateMember(members, memberCount);
+        else if (choice == 4) deleteMember(members, memberCount, issues, issueCount);
+        else return;
+    }
+}
+
 // ---------- Main ----------
 int main() {
     Book books[MAX_BOOKS];
@@ -524,10 +687,12 @@ int main() {
 
     while (true) {
         cout << "\n=== Library Management System ===" << endl;
-        cout << "1. Books\n0. Save and exit" << endl;
-        int choice = readInt("Choose: ", 0, 1);
+        cout << "1. Books\n2. Members\n0. Save and exit" << endl;
+        int choice = readInt("Choose: ", 0, 2);
         if (choice == 1) {
             booksMenu(books, bookCount, issues, issueCount);
+        } else if (choice == 2) {
+            membersMenu(members, memberCount, issues, issueCount);
         } else {
             saveData(books, bookCount, members, memberCount, issues, issueCount);
             cout << "Data saved. Goodbye." << endl;
