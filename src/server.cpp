@@ -42,7 +42,8 @@ string bookToJson(Book b) {
            + ",\"title\":\"" + jsonEscape(b.title) + "\""
            + ",\"author\":\"" + jsonEscape(b.author) + "\""
            + ",\"category\":\"" + jsonEscape(b.category) + "\""
-           + ",\"copies\":" + to_string(b.copiesAvailable) + "}";
+           + ",\"copies\":" + to_string(b.copiesAvailable)
+           + ",\"source\":\"" + jsonEscape(b.source) + "\"}";
 }
 
 // Takes: one Member by value. Returns: the member as JSON text, for example
@@ -104,9 +105,22 @@ int main() {
     Book books[MAX_BOOKS];
     Member members[MAX_MEMBERS];
     Issue issues[MAX_ISSUES];
-    int bookCount = 0, memberCount = 0, issueCount = 0;
+    Reservation reservations[MAX_RESERVATIONS];
+    int bookCount = 0, memberCount = 0, issueCount = 0, reservationCount = 0;
 
     cout << loadOrCreateData(books, bookCount, members, memberCount, issues, issueCount);
+    int skippedReservations = loadReservations(reservations, reservationCount);
+    if (skippedReservations > 0) {
+        cout << "Warning: " << skippedReservations
+             << " corrupted line(s) skipped in reservations.txt." << endl;
+    }   // a missing reservations.txt is fine: we start with an empty waitlist
+
+    // Saves every data file. Both saves always run; returns true only if both worked.
+    auto saveEverything = [&]() {
+        bool mainFilesSaved = saveData(books, bookCount, members, memberCount, issues, issueCount);
+        bool waitlistSaved = saveReservations(reservations, reservationCount);
+        return mainFilesSaved && waitlistSaved;
+    };
 
     // The server can answer several requests at the same time, so only one
     // request at a time may touch the data. Each handler takes this lock first.
@@ -184,7 +198,7 @@ int main() {
         res.set_content(json, "application/json");
     });
 
-    // POST /api/books -> add a book (form fields: id, title, author, category, copies)
+    // POST /api/books -> add a book (form fields: id, title, author, category, copies, source)
     server.Post("/api/books", [&](const httplib::Request &req, httplib::Response &res) {
         lock_guard<mutex> lock(dataLock);
         int id = 0, copies = 0;
@@ -196,9 +210,10 @@ int main() {
         error = addBookRecord(books, bookCount, id,
                               trimSpaces(getParam(req, "title")),
                               trimSpaces(getParam(req, "author")),
-                              trimSpaces(getParam(req, "category")), copies);
+                              trimSpaces(getParam(req, "category")), copies,
+                              getParam(req, "source") == "" ? SOURCE_BOUGHT : getParam(req, "source"));
         if (error != "") { sendError(res, error); return; }
-        if (!saveData(books, bookCount, members, memberCount, issues, issueCount)) {
+        if (!saveEverything()) {
             sendError(res, SAVE_FAILED_MESSAGE);
             return;
         }
@@ -217,9 +232,10 @@ int main() {
         error = updateBookRecord(books, bookCount, id,
                                  trimSpaces(getParam(req, "title")),
                                  trimSpaces(getParam(req, "author")),
-                                 trimSpaces(getParam(req, "category")), copies);
+                                 trimSpaces(getParam(req, "category")), copies,
+                                 getParam(req, "source"));   // "" keeps the old source
         if (error != "") { sendError(res, error); return; }
-        if (!saveData(books, bookCount, members, memberCount, issues, issueCount)) {
+        if (!saveEverything()) {
             sendError(res, SAVE_FAILED_MESSAGE);
             return;
         }
@@ -235,7 +251,8 @@ int main() {
 
         error = deleteBookRecord(books, bookCount, issues, issueCount, id);
         if (error != "") { sendError(res, error); return; }
-        if (!saveData(books, bookCount, members, memberCount, issues, issueCount)) {
+        removeReservationsForBook(reservations, reservationCount, id);   // nobody waits for a deleted book
+        if (!saveEverything()) {
             sendError(res, SAVE_FAILED_MESSAGE);
             return;
         }
@@ -268,7 +285,7 @@ int main() {
                                      trimSpaces(getParam(req, "name")),
                                      trimSpaces(getParam(req, "contact")));
         if (error != "") { sendError(res, error); return; }
-        if (!saveData(books, bookCount, members, memberCount, issues, issueCount)) {
+        if (!saveEverything()) {
             sendError(res, SAVE_FAILED_MESSAGE);
             return;
         }
@@ -286,7 +303,7 @@ int main() {
                                    trimSpaces(getParam(req, "name")),
                                    trimSpaces(getParam(req, "contact")));
         if (error != "") { sendError(res, error); return; }
-        if (!saveData(books, bookCount, members, memberCount, issues, issueCount)) {
+        if (!saveEverything()) {
             sendError(res, SAVE_FAILED_MESSAGE);
             return;
         }
@@ -302,7 +319,8 @@ int main() {
 
         error = deleteMemberRecord(members, memberCount, issues, issueCount, id);
         if (error != "") { sendError(res, error); return; }
-        if (!saveData(books, bookCount, members, memberCount, issues, issueCount)) {
+        removeReservationsForMember(reservations, reservationCount, id);   // remove them from any waiting line
+        if (!saveEverything()) {
             sendError(res, SAVE_FAILED_MESSAGE);
             return;
         }
@@ -376,12 +394,22 @@ int main() {
         error = getDateParams(req, day, month, year);
         if (error != "") { sendError(res, error); return; }
 
+        // Check the usual rules first, then the waiting line for this book.
+        error = checkCanIssue(books, bookCount, members, memberCount, issues, issueCount,
+                              memberId, bookId);
+        if (error != "") { sendError(res, error); return; }
+        error = checkQueueAllowsIssue(books, bookCount, members, memberCount,
+                                      reservations, reservationCount, memberId, bookId);
+        if (error != "") { sendError(res, error); return; }
+
         int dueDay = 0, dueMonth = 0, dueYear = 0;
         error = issueBookRecord(books, bookCount, members, memberCount, issues, issueCount,
                                 memberId, bookId, day, month, year,
                                 dueDay, dueMonth, dueYear);
         if (error != "") { sendError(res, error); return; }
-        if (!saveData(books, bookCount, members, memberCount, issues, issueCount)) {
+        // If this member was waiting for the book, they have now got it.
+        removeReservation(reservations, reservationCount, memberId, bookId);
+        if (!saveEverything()) {
             sendError(res, SAVE_FAILED_MESSAGE);
             return;
         }
@@ -404,11 +432,20 @@ int main() {
         error = returnBookRecord(books, bookCount, members, memberCount, issues, issueCount,
                                  memberId, bookId, day, month, year, result);
         if (error != "") { sendError(res, error); return; }
-        if (!saveData(books, bookCount, members, memberCount, issues, issueCount)) {
+        if (!saveEverything()) {
             sendError(res, SAVE_FAILED_MESSAGE);
             return;
         }
+        // If someone is waiting for this book, offer the returned copy to the front of the line.
+        string offer = "";
+        int bookIndex = findBookIndex(books, bookCount, bookId);
+        int frontId = frontOfQueue(reservations, reservationCount, bookId);
+        if (bookIndex != -1 && frontId != 0 && books[bookIndex].copiesAvailable > 0) {
+            offer = ",\"offeredId\":" + to_string(frontId)
+                    + ",\"offeredName\":\"" + jsonEscape(getMemberName(members, memberCount, frontId)) + "\"";
+        }
         res.set_content(string("{\"ok\":true")
+                        + offer
                         + ",\"wasLate\":" + (result.wasLate ? "true" : "false")
                         + ",\"daysLate\":" + to_string(result.daysLate)
                         + ",\"fine\":" + to_string(result.fine)
@@ -417,6 +454,101 @@ int main() {
                         + ",\"warningsAfter\":" + to_string(result.warningsAfter)
                         + ",\"newMultiplier\":" + to_string(result.newMultiplier) + "}",
                         "application/json");
+    });
+
+    // ---------- Waitlist (reservations) ----------
+
+    // GET /api/reservations -> every waiting line, grouped by book.
+    // "ready" is true when a free copy is being held for that place in the line.
+    server.Get("/api/reservations", [&](const httplib::Request &, httplib::Response &res) {
+        lock_guard<mutex> lock(dataLock);
+        string json = "[";
+        bool first = true;
+        for (int b = 0; b < bookCount; b++) {
+            int place = 0;
+            for (int i = 0; i < reservationCount; i++) {
+                if (reservations[i].bookId != books[b].id) continue;
+                place++;
+                if (!first) json += ",";
+                first = false;
+                json += "{\"bookId\":" + to_string(books[b].id)
+                        + ",\"bookTitle\":\"" + jsonEscape(books[b].title) + "\""
+                        + ",\"position\":" + to_string(place)
+                        + ",\"memberId\":" + to_string(reservations[i].memberId)
+                        + ",\"memberName\":\"" + jsonEscape(getMemberName(members, memberCount, reservations[i].memberId)) + "\""
+                        + ",\"ready\":" + (place <= books[b].copiesAvailable ? "true" : "false") + "}";
+            }
+        }
+        json += "]";
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(json, "application/json");
+    });
+
+    // POST /api/reservations -> join a book's waiting line (form fields: memberId, bookId)
+    server.Post("/api/reservations", [&](const httplib::Request &req, httplib::Response &res) {
+        lock_guard<mutex> lock(dataLock);
+        int memberId = 0, bookId = 0;
+        string error = parseWholeNumber(getParam(req, "memberId"), 1, MAX_ID, memberId);
+        if (error != "") { sendError(res, "Member ID: " + error); return; }
+        error = parseWholeNumber(getParam(req, "bookId"), 1, MAX_ID, bookId);
+        if (error != "") { sendError(res, "Book ID: " + error); return; }
+
+        error = reserveBookRecord(books, bookCount, members, memberCount, issues, issueCount,
+                                  reservations, reservationCount, memberId, bookId);
+        if (error != "") { sendError(res, error); return; }
+        if (!saveEverything()) {
+            sendError(res, SAVE_FAILED_MESSAGE);
+            return;
+        }
+        int place = queuePosition(reservations, reservationCount, memberId, bookId);
+        res.set_content("{\"ok\":true,\"position\":" + to_string(place) + "}", "application/json");
+    });
+
+    // POST /api/reservations/cancel -> leave a waiting line (form fields: memberId, bookId)
+    server.Post("/api/reservations/cancel", [&](const httplib::Request &req, httplib::Response &res) {
+        lock_guard<mutex> lock(dataLock);
+        int memberId = 0, bookId = 0;
+        string error = parseWholeNumber(getParam(req, "memberId"), 1, MAX_ID, memberId);
+        if (error != "") { sendError(res, "Member ID: " + error); return; }
+        error = parseWholeNumber(getParam(req, "bookId"), 1, MAX_ID, bookId);
+        if (error != "") { sendError(res, "Book ID: " + error); return; }
+
+        error = cancelReservationRecord(reservations, reservationCount, memberId, bookId);
+        if (error != "") { sendError(res, error); return; }
+        if (!saveEverything()) {
+            sendError(res, SAVE_FAILED_MESSAGE);
+            return;
+        }
+        sendOk(res);
+    });
+
+    // ---------- Recommendations ----------
+
+    // GET /api/recommendations?memberId=.. -> books this member has not borrowed
+    // that share an author or category with ones they have, best match first.
+    server.Get("/api/recommendations", [&](const httplib::Request &req, httplib::Response &res) {
+        lock_guard<mutex> lock(dataLock);
+        int memberId = 0;
+        string error = parseWholeNumber(getParam(req, "memberId"), 1, MAX_ID, memberId);
+        if (error != "") { sendError(res, "Member ID: " + error); return; }
+        if (findMemberIndex(members, memberCount, memberId) == -1) {
+            sendError(res, "No member with ID " + to_string(memberId) + " found.");
+            return;
+        }
+
+        int picks[MAX_BOOKS];
+        string reasons[MAX_BOOKS];
+        int found = recommendBooks(books, bookCount, issues, issueCount, memberId, picks, reasons);
+        string json = "[";
+        for (int i = 0; i < found; i++) {
+            if (i > 0) json += ",";
+            string bookJson = bookToJson(books[picks[i]]);
+            bookJson.pop_back();   // remove the closing }, then add the reason
+            json += bookJson + ",\"reason\":\"" + jsonEscape(reasons[i]) + "\"}";
+        }
+        json += "]";
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(json, "application/json");
     });
 
     cout << "Scholar's Nook web server is running." << endl;

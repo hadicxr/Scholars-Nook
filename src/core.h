@@ -15,6 +15,7 @@ using namespace std;
 const int MAX_BOOKS = 100;
 const int MAX_MEMBERS = 100;
 const int MAX_ISSUES = 500;
+const int MAX_RESERVATIONS = 200;   // most members that can be waiting in all queues together
 
 const int MAX_TEXT_LENGTH = 50;     // longest allowed title/author/category
 const int MAX_ID = 999999;          // biggest allowed ID
@@ -42,6 +43,11 @@ const int MAX_FIELDS = 10;
 const string BOOKS_FILE = "data/books.txt";
 const string MEMBERS_FILE = "data/members.txt";
 const string ISSUES_FILE = "data/issues.txt";
+const string RESERVATIONS_FILE = "data/reservations.txt";
+
+// Where a book came from. Stored in books.txt as exactly this text.
+const string SOURCE_BOUGHT = "Bought";
+const string SOURCE_DONATED = "Donated";
 const string SAVE_ERROR_MESSAGE = "Error: could not save data. Does the data folder exist?";
 
 // ---------- Structs ----------
@@ -51,6 +57,7 @@ struct Book {
     string author;
     string category;
     int copiesAvailable;
+    string source;           // SOURCE_BOUGHT or SOURCE_DONATED
 };
 
 struct Member {
@@ -67,6 +74,14 @@ struct Issue {
     int issueDay, issueMonth, issueYear;
     int dueDay, dueMonth, dueYear;
     bool returned;
+};
+
+// One place in a book's waiting line. The waiting line (queue) for a book is
+// all the reservations with that bookId, in the order they were added:
+// the first one in the array is at the front of the line.
+struct Reservation {
+    int memberId;
+    int bookId;
 };
 
 // What happened when a book was returned (filled in by returnBookRecord).
@@ -87,9 +102,9 @@ struct ReturnResult {
 void loadSampleData(Book books[], int &bookCount,
                     Member members[], int &memberCount,
                     Issue issues[], int &issueCount) {
-    books[0] = {1, "Harry Potter", "J.K. Rowling", "Fantasy", 3};
-    books[1] = {2, "The Hobbit", "J.R.R. Tolkien", "Fantasy", 2};
-    books[2] = {3, "Clean Code", "Robert Martin", "Programming", 1};
+    books[0] = {1, "Harry Potter", "J.K. Rowling", "Fantasy", 3, SOURCE_BOUGHT};
+    books[1] = {2, "The Hobbit", "J.R.R. Tolkien", "Fantasy", 2, SOURCE_DONATED};
+    books[2] = {3, "Clean Code", "Robert Martin", "Programming", 1, SOURCE_BOUGHT};
     bookCount = 3;
 
     members[0] = {1, "Abdul Hadi", "0300-4444444", 0, 1.0};
@@ -169,6 +184,12 @@ bool isValidContact(string s) {
         if (!isDigit && s[i] != '-' && s[i] != '+') return false;
     }
     return true;
+}
+
+// Takes: a string. Returns: true if it is exactly SOURCE_BOUGHT or SOURCE_DONATED.
+// Changes: nothing.
+bool isValidSource(string s) {
+    return s == SOURCE_BOUGHT || s == SOURCE_DONATED;
 }
 
 // ---------- Checks that return an error message ("" means the input is fine) ----------
@@ -515,8 +536,9 @@ int loadBooks(Book books[], int &count) {
         if (line.length() == 0) continue;
         string f[MAX_FIELDS];
         int n = splitLine(line, f);
-        if (n != 5 || count >= MAX_BOOKS || !isInteger(f[0]) || !isInteger(f[4])
-            || f[1] == "" || f[2] == "" || f[3] == "") {
+        // A line has 5 fields (older files, no source) or 6 fields (with source).
+        if ((n != 5 && n != 6) || count >= MAX_BOOKS || !isInteger(f[0]) || !isInteger(f[4])
+            || f[1] == "" || f[2] == "" || f[3] == "" || (n == 6 && !isValidSource(f[5]))) {
             skipped++;
             continue;
         }
@@ -525,6 +547,7 @@ int loadBooks(Book books[], int &count) {
         books[count].author = f[2];
         books[count].category = f[3];
         books[count].copiesAvailable = stoi(f[4]);
+        books[count].source = (n == 6) ? f[5] : SOURCE_BOUGHT;   // old files count as bought
         count++;
     }
     file.close();
@@ -601,7 +624,7 @@ bool saveBooks(Book books[], int count) {
     for (int i = 0; i < count; i++) {
         file << books[i].id << DELIMITER << books[i].title << DELIMITER
              << books[i].author << DELIMITER << books[i].category << DELIMITER
-             << books[i].copiesAvailable << endl;
+             << books[i].copiesAvailable << DELIMITER << books[i].source << endl;
     }
     file.close();
     return true;
@@ -705,9 +728,10 @@ string checkNewBookId(Book books[], int bookCount, int id) {
     return "";
 }
 
-// Takes: the four book fields by value. Returns: "" if they are all valid,
+// Takes: the five book fields by value. Returns: "" if they are all valid,
 // otherwise a message about the first problem. Changes: nothing.
-string checkBookFields(string title, string author, string category, int copies) {
+string checkBookFields(string title, string author, string category, int copies,
+                       string source) {
     string error = checkText("Title", title);
     if (error != "") return error;
     error = checkText("Author", author);
@@ -717,6 +741,9 @@ string checkBookFields(string title, string author, string category, int copies)
     if (copies < 0 || copies > MAX_COPIES) {
         return "Copies must be between 0 and " + to_string(MAX_COPIES) + ".";
     }
+    if (!isValidSource(source)) {
+        return "Source must be " + SOURCE_BOUGHT + " or " + SOURCE_DONATED + ".";
+    }
     return "";
 }
 
@@ -724,10 +751,11 @@ string checkBookFields(string title, string author, string category, int copies)
 // new book's details. Returns: "" on success, otherwise a message.
 // Changes: books array and bookCount.
 string addBookRecord(Book books[], int &bookCount, int id, string title,
-                     string author, string category, int copies) {
+                     string author, string category, int copies,
+                     string source = SOURCE_BOUGHT) {
     string error = checkNewBookId(books, bookCount, id);
     if (error != "") return error;
-    error = checkBookFields(title, author, category, copies);
+    error = checkBookFields(title, author, category, copies, source);
     if (error != "") return error;
 
     books[bookCount].id = id;
@@ -735,26 +763,31 @@ string addBookRecord(Book books[], int &bookCount, int id, string title,
     books[bookCount].author = author;
     books[bookCount].category = category;
     books[bookCount].copiesAvailable = copies;
+    books[bookCount].source = source;
     bookCount++;
     return "";
 }
 
 // Takes: books array (changed in place), the count by value, the ID of the
-// book to change, and its new details. Returns: "" on success, otherwise a
-// message. Changes: that book's title, author, category and copies.
+// book to change, and its new details (source "" keeps the old one). Returns:
+// "" on success, otherwise a message. Changes: that book's title, author,
+// category, copies and source.
 string updateBookRecord(Book books[], int bookCount, int id, string title,
-                        string author, string category, int copies) {
+                        string author, string category, int copies,
+                        string source = "") {
     int index = findBookIndex(books, bookCount, id);
     if (index == -1) {
         return "No book with ID " + to_string(id) + " found.";
     }
-    string error = checkBookFields(title, author, category, copies);
+    if (source == "") source = books[index].source;   // no source given: keep the old one
+    string error = checkBookFields(title, author, category, copies, source);
     if (error != "") return error;
 
     books[index].title = title;
     books[index].author = author;
     books[index].category = category;
     books[index].copiesAvailable = copies;
+    books[index].source = source;
     return "";
 }
 
@@ -1121,6 +1154,289 @@ int findOverdueIssues(Issue issues[], int issueCount, int day, int month, int ye
             indexes[found] = i;
             daysOverdue[found] = late;
             found++;
+        }
+    }
+    return found;
+}
+
+// ---------- Waitlist (reservations) ----------
+// Takes: reservations array and count by value, and a book ID.
+// Returns: how many members are waiting for that book. Changes: nothing.
+int queueLength(Reservation reservations[], int reservationCount, int bookId) {
+    int length = 0;
+    for (int i = 0; i < reservationCount; i++) {
+        if (reservations[i].bookId == bookId) length++;
+    }
+    return length;
+}
+
+// Takes: reservations array and count by value, a member ID and a book ID.
+// Returns: the member's place in that book's line (1 = front), or 0 if the
+// member is not waiting for that book. Changes: nothing.
+int queuePosition(Reservation reservations[], int reservationCount, int memberId,
+                  int bookId) {
+    int place = 0;
+    for (int i = 0; i < reservationCount; i++) {
+        if (reservations[i].bookId == bookId) {
+            place++;
+            if (reservations[i].memberId == memberId) return place;
+        }
+    }
+    return 0;
+}
+
+// Takes: reservations array and count by value, and a book ID.
+// Returns: the member ID at the front of that book's line, or 0 if nobody is
+// waiting. Changes: nothing.
+int frontOfQueue(Reservation reservations[], int reservationCount, int bookId) {
+    for (int i = 0; i < reservationCount; i++) {
+        if (reservations[i].bookId == bookId) return reservations[i].memberId;
+    }
+    return 0;
+}
+
+// Takes: reservations array (changed in place), the count BY REFERENCE (one
+// entry is removed), a member ID and a book ID. Returns: true if that member
+// was waiting for that book and has now been removed. Changes: the array
+// and the count.
+bool removeReservation(Reservation reservations[], int &reservationCount, int memberId,
+                       int bookId) {
+    for (int i = 0; i < reservationCount; i++) {
+        if (reservations[i].memberId == memberId && reservations[i].bookId == bookId) {
+            // Move every later entry one place to the left to close the gap.
+            for (int j = i; j < reservationCount - 1; j++) {
+                reservations[j] = reservations[j + 1];
+            }
+            reservationCount--;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Takes: reservations array and count BY REFERENCE, and a book ID.
+// Returns: nothing. Changes: removes every reservation for that book (used
+// when the book is deleted).
+void removeReservationsForBook(Reservation reservations[], int &reservationCount,
+                               int bookId) {
+    int kept = 0;
+    for (int i = 0; i < reservationCount; i++) {
+        if (reservations[i].bookId != bookId) {
+            reservations[kept] = reservations[i];
+            kept++;
+        }
+    }
+    reservationCount = kept;
+}
+
+// Takes: reservations array and count BY REFERENCE, and a member ID.
+// Returns: nothing. Changes: removes every reservation made by that member
+// (used when the member is deleted).
+void removeReservationsForMember(Reservation reservations[], int &reservationCount,
+                                 int memberId) {
+    int kept = 0;
+    for (int i = 0; i < reservationCount; i++) {
+        if (reservations[i].memberId != memberId) {
+            reservations[kept] = reservations[i];
+            kept++;
+        }
+    }
+    reservationCount = kept;
+}
+
+// Takes: all data by value (we only read it), a member ID and a book ID.
+// Returns: "" if the member may join the book's waiting line, otherwise a
+// message. Changes: nothing.
+// A member may only wait when there is no spare copy: copies that are free but
+// already promised to people in the line do not count as spare.
+string checkCanReserve(Book books[], int bookCount, Member members[], int memberCount,
+                       Issue issues[], int issueCount, Reservation reservations[],
+                       int reservationCount, int memberId, int bookId) {
+    if (reservationCount >= MAX_RESERVATIONS) {
+        return "The waitlist is full. Cannot add more reservations.";
+    }
+    if (findMemberIndex(members, memberCount, memberId) == -1) {
+        return "No member with ID " + to_string(memberId) + " found.";
+    }
+    int bookIndex = findBookIndex(books, bookCount, bookId);
+    if (bookIndex == -1) {
+        return "No book with ID " + to_string(bookId) + " found.";
+    }
+    if (findActiveIssueIndex(issues, issueCount, memberId, bookId) != -1) {
+        return "This member already has this book.";
+    }
+    if (queuePosition(reservations, reservationCount, memberId, bookId) != 0) {
+        return "This member is already waiting for this book.";
+    }
+    int waiting = queueLength(reservations, reservationCount, bookId);
+    if (books[bookIndex].copiesAvailable > waiting) {
+        return "A copy is available, so there is no need to wait. Issue the book instead.";
+    }
+    return "";
+}
+
+// Takes: the reservations array and reservationCount BY REFERENCE (one is
+// added), the other data by value, and the member and book IDs.
+// Returns: "" on success, otherwise a message. Changes: the reservations
+// array and its count. The new member goes to the back of the line.
+string reserveBookRecord(Book books[], int bookCount, Member members[], int memberCount,
+                         Issue issues[], int issueCount, Reservation reservations[],
+                         int &reservationCount, int memberId, int bookId) {
+    string error = checkCanReserve(books, bookCount, members, memberCount, issues,
+                                   issueCount, reservations, reservationCount,
+                                   memberId, bookId);
+    if (error != "") return error;
+
+    reservations[reservationCount].memberId = memberId;
+    reservations[reservationCount].bookId = bookId;
+    reservationCount++;
+    return "";
+}
+
+// Takes: reservations array and count BY REFERENCE, a member ID and a book ID.
+// Returns: "" on success, otherwise a message. Changes: removes that member
+// from that book's line.
+string cancelReservationRecord(Reservation reservations[], int &reservationCount,
+                               int memberId, int bookId) {
+    if (!removeReservation(reservations, reservationCount, memberId, bookId)) {
+        return "That member is not waiting for that book.";
+    }
+    return "";
+}
+
+// Takes: all data by value (we only read it), a member ID and a book ID.
+// Returns: "" if the waiting line allows this issue, otherwise a message.
+// Changes: nothing.
+// Rule: free copies are held for the people in the line. A member may take a
+// copy if they are among the first N in the line (N = free copies), or if
+// there are more free copies than people waiting. Call this after
+// checkCanIssue, so the book is known to exist and to have a copy.
+string checkQueueAllowsIssue(Book books[], int bookCount, Member members[],
+                             int memberCount, Reservation reservations[],
+                             int reservationCount, int memberId, int bookId) {
+    int bookIndex = findBookIndex(books, bookCount, bookId);
+    if (bookIndex == -1) return "";
+    int waiting = queueLength(reservations, reservationCount, bookId);
+    if (waiting == 0) return "";
+
+    int copies = books[bookIndex].copiesAvailable;
+    int place = queuePosition(reservations, reservationCount, memberId, bookId);
+    if (place > 0 && place <= copies) return "";
+    if (copies > waiting) return "";
+
+    int frontId = frontOfQueue(reservations, reservationCount, bookId);
+    return "The free copy is held for the waitlist. Next in line: "
+           + getMemberName(members, memberCount, frontId) + " (ID "
+           + to_string(frontId) + ").";
+}
+
+// ---------- Reading and writing the reservations file ----------
+// File format (data/reservations.txt): one reservation per line,
+//   memberId|bookId
+// The order of the lines is the order of the waiting lines.
+// Takes: reservations array and count BY REFERENCE. Returns: the number of
+// corrupted lines skipped, or -1 if the file was not found.
+// Changes: reservations, count.
+int loadReservations(Reservation reservations[], int &count) {
+    count = 0;
+    int skipped = 0;
+    ifstream file(RESERVATIONS_FILE);
+    if (!file) return -1;
+    string line;
+    while (getline(file, line)) {
+        if (line.length() == 0) continue;
+        string f[MAX_FIELDS];
+        int n = splitLine(line, f);
+        if (n != 2 || count >= MAX_RESERVATIONS || !isInteger(f[0]) || !isInteger(f[1])) {
+            skipped++;
+            continue;
+        }
+        reservations[count].memberId = stoi(f[0]);
+        reservations[count].bookId = stoi(f[1]);
+        count++;
+    }
+    file.close();
+    return skipped;
+}
+
+// Takes: reservations array and count by value. Returns: true if the file was
+// written. Changes: reservations.txt on disk.
+bool saveReservations(Reservation reservations[], int count) {
+    ofstream file(RESERVATIONS_FILE);
+    if (!file) return false;
+    for (int i = 0; i < count; i++) {
+        file << reservations[i].memberId << DELIMITER << reservations[i].bookId << endl;
+    }
+    file.close();
+    return true;
+}
+
+// ---------- Recommendations ----------
+// Takes: books array and count by value, issues array and count by value, a
+// member ID, and two arrays to fill. Returns: how many books are recommended.
+// Changes: resultIndex[] gets the position of each recommended book and
+// reasons[] a short sentence saying why, best first.
+// Rule: look at every book this member has ever borrowed (returned or not).
+// Suggest a book they have NOT borrowed if it has the same author (2 points)
+// and/or the same category (1 point) as one they have borrowed.
+int recommendBooks(Book books[], int bookCount, Issue issues[], int issueCount,
+                   int memberId, int resultIndex[], string reasons[]) {
+    // borrowed[i] is true if the member has ever borrowed books[i].
+    bool borrowed[MAX_BOOKS];
+    for (int i = 0; i < bookCount; i++) borrowed[i] = false;
+    for (int i = 0; i < issueCount; i++) {
+        if (issues[i].memberId == memberId) {
+            int index = findBookIndex(books, bookCount, issues[i].bookId);
+            if (index != -1) borrowed[index] = true;
+        }
+    }
+
+    int scores[MAX_BOOKS];
+    int found = 0;
+    for (int i = 0; i < bookCount; i++) {
+        if (borrowed[i]) continue;
+        bool sameAuthor = false, sameCategory = false;
+        string authorTitle = "";    // the borrowed book that shares the author
+        for (int j = 0; j < bookCount; j++) {
+            if (!borrowed[j]) continue;
+            if (!sameAuthor && toLowerText(books[i].author) == toLowerText(books[j].author)) {
+                sameAuthor = true;
+                authorTitle = books[j].title;
+            }
+            if (toLowerText(books[i].category) == toLowerText(books[j].category)) {
+                sameCategory = true;
+            }
+        }
+        int score = (sameAuthor ? 2 : 0) + (sameCategory ? 1 : 0);
+        if (score == 0) continue;
+
+        string reason = "";
+        if (sameAuthor) reason = "Same author as " + authorTitle;
+        if (sameAuthor && sameCategory) reason += "; ";
+        if (sameCategory) reason += "same category (" + books[i].category + ")";
+        // Make the first letter a capital if the sentence starts with "same".
+        if (!sameAuthor) reason[0] = 'S';
+
+        resultIndex[found] = i;
+        scores[found] = score;
+        reasons[found] = reason;
+        found++;
+    }
+
+    // Bubble sort: highest score first (swap all three arrays together).
+    for (int pass = 0; pass < found - 1; pass++) {
+        for (int i = 0; i < found - 1 - pass; i++) {
+            if (scores[i] < scores[i + 1]) {
+                int tempScore = scores[i];
+                scores[i] = scores[i + 1];
+                scores[i + 1] = tempScore;
+                int tempIndex = resultIndex[i];
+                resultIndex[i] = resultIndex[i + 1];
+                resultIndex[i + 1] = tempIndex;
+                string tempReason = reasons[i];
+                reasons[i] = reasons[i + 1];
+                reasons[i + 1] = tempReason;
+            }
         }
     }
     return found;

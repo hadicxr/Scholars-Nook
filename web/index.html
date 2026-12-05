@@ -90,10 +90,16 @@
     background: var(--input-bg); color: var(--text); font: inherit; color-scheme: dark;
   }
   select:focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; border-color: transparent; }
+  .badge {
+    display: inline-block; padding: 1px 12px; border-radius: 999px; font-size: 0.85rem;
+    border: 1px solid var(--border-strong);
+  }
+  .badge.ready { color: var(--ok); border-color: var(--ok); }
+  .badge.waiting { color: var(--muted); }
   small.distance { color: var(--muted); margin-left: 6px; }
   .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
   .toolbar input { flex: 1 1 200px; min-width: 0; }
-  nav { display: flex; gap: 10px; margin-top: 18px; }
+  nav { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
   nav button { opacity: 0.75; }
   nav button::before { background: var(--muted); box-shadow: none; }
   nav button.active { opacity: 1; background: var(--accent); border-color: transparent; }
@@ -114,6 +120,8 @@
     <button type="button" id="tab-books" class="active">Books</button>
     <button type="button" id="tab-members">Members</button>
     <button type="button" id="tab-issues">Issue &amp; return</button>
+    <button type="button" id="tab-waitlist">Waitlist</button>
+    <button type="button" id="tab-recommend">Recommendations</button>
   </nav>
 
   <!-- ================= BOOKS ================= -->
@@ -135,6 +143,12 @@
         </label>
         <label>Copies available
           <input id="f-copies" inputmode="numeric" autocomplete="off" required>
+        </label>
+        <label>Source
+          <select id="f-source">
+            <option value="Bought">Bought by the library</option>
+            <option value="Donated">Donated</option>
+          </select>
         </label>
         <div class="buttons">
           <button type="submit" id="save-button" class="primary">Add book</button>
@@ -166,7 +180,7 @@
         <table>
           <thead>
             <tr>
-              <th>ID</th><th>Title</th><th>Author</th><th>Category</th><th>Copies</th><th></th>
+              <th>ID</th><th>Title</th><th>Author</th><th>Category</th><th>Copies</th><th>Source</th><th></th>
             </tr>
           </thead>
           <tbody id="books-body"></tbody>
@@ -292,6 +306,71 @@
       <p class="note" id="overdue-note">Counted against the date above. The final fine is worked out when the book is returned.</p>
     </section>
   </div>
+
+  <!-- ================= WAITLIST ================= -->
+  <div id="waitlist-page" hidden>
+    <section>
+      <h2>Join a waitlist</h2>
+      <form id="reserve-form">
+        <label>Member ID
+          <input id="w-member" inputmode="numeric" autocomplete="off" required>
+        </label>
+        <label>Book ID
+          <input id="w-book" inputmode="numeric" autocomplete="off" required>
+        </label>
+        <div class="buttons">
+          <button type="submit" class="primary">Reserve book</button>
+        </div>
+        <p class="note">A member can only wait for a book that has no free copy. When a copy comes back, it is held for the front of the line.</p>
+      </form>
+      <p id="reserve-message" role="status"></p>
+    </section>
+
+    <section>
+      <h2>Waiting lines</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Book</th><th>Place</th><th>Member ID</th><th>Member</th><th>Status</th><th></th>
+            </tr>
+          </thead>
+          <tbody id="waitlist-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- ================= RECOMMENDATIONS ================= -->
+  <div id="recommend-page" hidden>
+    <section>
+      <h2>Recommend books</h2>
+      <form id="recommend-form">
+        <label>Member ID
+          <input id="rec-member" inputmode="numeric" autocomplete="off" required>
+        </label>
+        <div class="buttons">
+          <button type="submit" class="primary">Get suggestions</button>
+        </div>
+        <p class="note">Suggests books by the same author or in the same category as books this member has borrowed before.</p>
+      </form>
+      <p id="recommend-message" role="status"></p>
+    </section>
+
+    <section>
+      <h2>Suggestions</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th><th>Title</th><th>Author</th><th>Category</th><th>Copies</th><th>Why</th>
+            </tr>
+          </thead>
+          <tbody id="recommend-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
 </main>
 
 <script>
@@ -336,11 +415,23 @@
     return actions;
   }
 
+  // Builds the last table cell with one button (used for "Cancel").
+  function makeSingleButtonCell(label, onClick) {
+    const actions = document.createElement('td');
+    actions.className = 'actions';
+    const button = document.createElement('button');
+    button.textContent = label;
+    button.className = 'danger';
+    button.addEventListener('click', onClick);
+    actions.appendChild(button);
+    return actions;
+  }
+
   // Fills a table body with a single "empty" row showing a message.
-  function drawEmptyRow(body, text) {
+  function drawEmptyRow(body, text, columns) {
     const row = document.createElement('tr');
     const cell = makeCell(text);
-    cell.colSpan = 6;
+    cell.colSpan = columns || 6;
     cell.className = 'empty';
     row.appendChild(cell);
     body.appendChild(row);
@@ -350,12 +441,16 @@
   const pages = {
     books: document.getElementById('books-page'),
     members: document.getElementById('members-page'),
-    issues: document.getElementById('issues-page')
+    issues: document.getElementById('issues-page'),
+    waitlist: document.getElementById('waitlist-page'),
+    recommend: document.getElementById('recommend-page')
   };
   const tabs = {
     books: document.getElementById('tab-books'),
     members: document.getElementById('tab-members'),
-    issues: document.getElementById('tab-issues')
+    issues: document.getElementById('tab-issues'),
+    waitlist: document.getElementById('tab-waitlist'),
+    recommend: document.getElementById('tab-recommend')
   };
 
   // Shows one page ('books', 'members' or 'issues') and hides the others,
@@ -367,11 +462,15 @@
     }
     if (name === 'books') loadBooks();
     else if (name === 'members') loadMembers();
-    else refreshIssuePage();
+    else if (name === 'issues') refreshIssuePage();
+    else if (name === 'waitlist') loadWaitlist();
+    // the recommendations page waits until a member ID is typed
   }
   tabs.books.addEventListener('click', () => showTab('books'));
   tabs.members.addEventListener('click', () => showTab('members'));
   tabs.issues.addEventListener('click', () => showTab('issues'));
+  tabs.waitlist.addEventListener('click', () => showTab('waitlist'));
+  tabs.recommend.addEventListener('click', () => showTab('recommend'));
 
   // =====================================================
   //                        BOOKS
@@ -390,7 +489,8 @@
     title: document.getElementById('f-title'),
     author: document.getElementById('f-author'),
     category: document.getElementById('f-category'),
-    copies: document.getElementById('f-copies')
+    copies: document.getElementById('f-copies'),
+    source: document.getElementById('f-source')
   };
 
   const searchForm = document.getElementById('search-form');
@@ -425,12 +525,12 @@
     booksBody.textContent = '';
     if (books.length === 0) {
       drawEmptyRow(booksBody, searching ? 'No books match your search.'
-                                        : 'No books in the library yet. Add the first one above.');
+                                        : 'No books in the library yet. Add the first one above.', 7);
       return;
     }
     for (const book of books) {
       const row = document.createElement('tr');
-      for (const value of [book.id, book.title, book.author, book.category, book.copies]) {
+      for (const value of [book.id, book.title, book.author, book.category, book.copies, book.source]) {
         row.appendChild(makeCell(value));
       }
       if (book.distance !== undefined) {      // only present for a fuzzy search
@@ -464,6 +564,7 @@
     fields.author.value = book.author;
     fields.category.value = book.category;
     fields.copies.value = book.copies;
+    fields.source.value = book.source;
     formTitle.textContent = 'Edit book ' + book.id;
     saveButton.textContent = 'Save changes';
     cancelButton.hidden = false;
@@ -479,7 +580,8 @@
       title: fields.title.value,
       author: fields.author.value,
       category: fields.category.value,
-      copies: fields.copies.value
+      copies: fields.copies.value,
+      source: fields.source.value
     };
     const url = editingId !== null ? '/api/books/update' : '/api/books';
     try {
@@ -779,6 +881,10 @@
     }
     text += 'Warnings: ' + answer.warningsBefore + ' to ' + answer.warningsAfter
           + '. Fine rate now ' + answer.newMultiplier.toFixed(2) + 'x.';
+    if (answer.offeredName !== undefined) {      // someone is waiting for this book
+      text += ' A copy is now ready for ' + answer.offeredName + ' (ID ' + answer.offeredId
+            + '), next in line on the waitlist.';
+    }
     return text;
   }
 
@@ -812,6 +918,128 @@
   for (const key in dateFields) {
     dateFields[key].addEventListener('change', loadOverdue);
   }
+
+  // =====================================================
+  //                       WAITLIST
+  // =====================================================
+  const reserveForm = document.getElementById('reserve-form');
+  const reserveMessageBox = document.getElementById('reserve-message');
+  const waitlistBody = document.getElementById('waitlist-body');
+
+  // Asks the server for all waiting lines and draws the table.
+  async function loadWaitlist() {
+    try {
+      drawWaitlist(await callServer('/api/reservations'));
+    } catch (problem) {
+      showMessage(reserveMessageBox, SERVER_DOWN, 'error');
+    }
+  }
+
+  // Draws one row per place in a waiting line. A "ready" place has a free copy held for it.
+  function drawWaitlist(list) {
+    waitlistBody.textContent = '';
+    if (list.length === 0) {
+      drawEmptyRow(waitlistBody, 'Nobody is waiting for a book.');
+      return;
+    }
+    for (const item of list) {
+      const row = document.createElement('tr');
+      for (const value of [item.bookTitle, item.position, item.memberId, item.memberName]) {
+        row.appendChild(makeCell(value));
+      }
+      const statusCell = document.createElement('td');
+      const badge = document.createElement('span');
+      badge.className = 'badge ' + (item.ready ? 'ready' : 'waiting');
+      badge.textContent = item.ready ? 'Copy ready' : 'Waiting';
+      statusCell.appendChild(badge);
+      row.appendChild(statusCell);
+      row.appendChild(makeSingleButtonCell('Cancel', () => cancelReservation(item)));
+      waitlistBody.appendChild(row);
+    }
+  }
+
+  // Runs when the reserve form is submitted.
+  async function reserveBook(event) {
+    event.preventDefault();
+    const data = {
+      memberId: document.getElementById('w-member').value,
+      bookId: document.getElementById('w-book').value
+    };
+    try {
+      const answer = await callServer('/api/reservations', data);
+      if (answer.ok) {
+        showMessage(reserveMessageBox, 'Added to the waitlist. Place in line: ' + answer.position + '.', 'success');
+        reserveForm.reset();
+        await loadWaitlist();
+      } else {
+        showMessage(reserveMessageBox, answer.error, 'error');
+      }
+    } catch (problem) {
+      showMessage(reserveMessageBox, SERVER_DOWN, 'error');
+    }
+  }
+
+  // Asks for confirmation, then takes the member out of the waiting line.
+  async function cancelReservation(item) {
+    if (!confirm('Remove ' + item.memberName + ' from the waitlist for "' + item.bookTitle + '"?')) return;
+    try {
+      const answer = await callServer('/api/reservations/cancel',
+                                      { memberId: item.memberId, bookId: item.bookId });
+      if (answer.ok) {
+        showMessage(reserveMessageBox, 'Reservation cancelled.', 'success');
+        await loadWaitlist();
+      } else {
+        showMessage(reserveMessageBox, answer.error, 'error');
+      }
+    } catch (problem) {
+      showMessage(reserveMessageBox, SERVER_DOWN, 'error');
+    }
+  }
+
+  reserveForm.addEventListener('submit', reserveBook);
+
+  // =====================================================
+  //                   RECOMMENDATIONS
+  // =====================================================
+  const recommendForm = document.getElementById('recommend-form');
+  const recommendMessageBox = document.getElementById('recommend-message');
+  const recommendBody = document.getElementById('recommend-body');
+
+  // Draws one row per suggested book, with the reason it was suggested.
+  function drawRecommendations(list) {
+    recommendBody.textContent = '';
+    if (list.length === 0) {
+      drawEmptyRow(recommendBody, 'No suggestions. This member has not borrowed anything yet, or has already read every similar book.');
+      return;
+    }
+    for (const book of list) {
+      const row = document.createElement('tr');
+      for (const value of [book.id, book.title, book.author, book.category, book.copies, book.reason]) {
+        row.appendChild(makeCell(value));
+      }
+      recommendBody.appendChild(row);
+    }
+  }
+
+  // Runs when the recommendation form is submitted.
+  async function getRecommendations(event) {
+    event.preventDefault();
+    const query = new URLSearchParams({ memberId: document.getElementById('rec-member').value });
+    try {
+      const answer = await callServer('/api/recommendations?' + query);
+      if (answer.ok === false) {
+        showMessage(recommendMessageBox, answer.error, 'error');
+        recommendBody.textContent = '';
+        return;
+      }
+      showMessage(recommendMessageBox, '', '');
+      drawRecommendations(answer);
+    } catch (problem) {
+      showMessage(recommendMessageBox, SERVER_DOWN, 'error');
+    }
+  }
+
+  recommendForm.addEventListener('submit', getRecommendations);
 
   // Start on the books page.
   showTab('books');
