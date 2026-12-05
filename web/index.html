@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scholar’s Nook</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* Night-city theme: deep indigo sky, violet glass panels, pill buttons with an amber dot. */
+  :root {
+    --sky-top: #120a2e; --sky-mid: #26156a; --sky-glow: #5b2a86;
+    --panel: rgba(34, 24, 92, 0.62); --panel-solid: #1f1760;
+    --text: #ece8ff; --muted: #a79fd6;
+    --border: rgba(160, 140, 255, 0.28); --border-strong: rgba(190, 175, 255, 0.5);
+    --accent: #6a4fe0; --accent-hover: #7d63f0; --accent-text: #ffffff;
+    --amber: #ffd58a;
+    --danger: #ff9a8f; --ok: #7fe3a8;
+    --row-hover: rgba(140, 120, 255, 0.14);
+    --input-bg: rgba(12, 8, 40, 0.55);
+  }
+  * { box-sizing: border-box; }
+  html { min-height: 100%; background: var(--sky-top); }
+  body {
+    margin: 0; min-height: 100vh; color: var(--text);
+    font-family: "Baloo 2", "Nunito", "Trebuchet MS", system-ui, sans-serif;
+    font-size: 1.05rem; line-height: 1.45;
+    background:
+      radial-gradient(ellipse 90% 45% at 50% 100%, var(--sky-glow) 0%, transparent 70%),
+      linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 60%, #2c1a78 100%);
+    background-attachment: fixed;
+  }
+  header { padding: 24px 24px 8px; max-width: 1000px; margin: 0 auto; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 2.2rem; font-weight: 700; letter-spacing: 0.01em; }
+  header p { margin: 0; color: var(--muted); font-style: italic; }
+  main { max-width: 1000px; margin: 0 auto; padding: 8px 24px 48px; }
+  section {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 22px; padding: 22px; margin-top: 18px;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  h2 { margin: 0 0 14px; font-size: 1.3rem; font-weight: 600; }
+  form { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 0.95rem; color: var(--muted); }
+  input {
+    padding: 9px 16px; border: 1px solid var(--border); border-radius: 999px;
+    background: var(--input-bg); color: var(--text); font: inherit;
+  }
+  input:focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; border-color: transparent; }
+  input:disabled { opacity: 0.55; }
+  .buttons { display: flex; gap: 10px; align-items: end; }
+
+  /* Pill buttons with a small amber dot, like the labels in the reference. */
+  button {
+    display: inline-flex; align-items: center; gap: 9px;
+    padding: 8px 18px; border-radius: 999px; border: 1px solid var(--border-strong);
+    background: var(--panel-solid); color: var(--text);
+    font: inherit; font-weight: 600; cursor: pointer;
+    transition: background 0.15s, transform 0.15s;
+  }
+  button::before {
+    content: ""; width: 10px; height: 10px; border-radius: 50%;
+    background: var(--amber); box-shadow: 0 0 8px rgba(255, 213, 138, 0.7);
+    flex: none;
+  }
+  button:hover { background: #2b2080; }
+  button:active { transform: scale(0.97); }
+  button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+  button.primary { background: var(--accent); border-color: transparent; color: var(--accent-text); }
+  button.primary:hover { background: var(--accent-hover); }
+  button.danger { color: var(--danger); }
+  button.danger::before { background: var(--danger); box-shadow: 0 0 8px rgba(255, 154, 143, 0.7); }
+  button[hidden] { display: none; }
+
+  #message { min-height: 1.5em; margin: 14px 0 0; font-weight: 600; }
+  #message.error { color: var(--danger); }
+  #message.success { color: var(--ok); }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  th { font-size: 0.95rem; font-weight: 600; color: var(--amber); }
+  tbody tr:hover { background: var(--row-hover); }
+  td.actions { white-space: nowrap; text-align: right; }
+  td.actions button { margin-left: 6px; padding: 3px 14px; font-size: 0.9rem; }
+  td.empty { text-align: center; color: var(--muted); padding: 28px; }
+  section[hidden] { display: none; }
+  select {
+    padding: 9px 16px; border: 1px solid var(--border); border-radius: 999px;
+    background: var(--input-bg); color: var(--text); font: inherit; color-scheme: dark;
+  }
+  select:focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; border-color: transparent; }
+  small.distance { color: var(--muted); margin-left: 6px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+  .toolbar input { flex: 1 1 200px; min-width: 0; }
+  nav { display: flex; gap: 10px; margin-top: 18px; }
+  nav button { opacity: 0.75; }
+  nav button::before { background: var(--muted); box-shadow: none; }
+  nav button.active { opacity: 1; background: var(--accent); border-color: transparent; }
+  nav button.active::before { background: var(--amber); box-shadow: 0 0 8px rgba(255, 213, 138, 0.7); }
+  .note { margin: 0; color: var(--muted); font-size: 0.9rem; align-self: end; }
+  @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Scholar’s Nook</h1>
+  <p>Library management</p>
+</header>
+
+<main>
+  <nav>
+    <button type="button" id="tab-books" class="active">Books</button>
+    <button type="button" id="tab-members">Members</button>
+    <button type="button" id="tab-issues">Issue &amp; return</button>
+  </nav>
+
+  <!-- ================= BOOKS ================= -->
+  <div id="books-page">
+    <section>
+      <h2 id="form-title">Add a book</h2>
+      <form id="book-form">
+        <label>Book ID
+          <input id="f-id" inputmode="numeric" autocomplete="off" required>
+        </label>
+        <label>Title
+          <input id="f-title" autocomplete="off" required>
+        </label>
+        <label>Author
+          <input id="f-author" autocomplete="off" required>
+        </label>
+        <label>Category
+          <input id="f-category" autocomplete="off" required>
+        </label>
+        <label>Copies available
+          <input id="f-copies" inputmode="numeric" autocomplete="off" required>
+        </label>
+        <div class="buttons">
+          <button type="submit" id="save-button" class="primary">Add book</button>
+          <button type="button" id="cancel-button" hidden>Cancel</button>
+        </div>
+      </form>
+      <p id="message" role="status"></p>
+    </section>
+
+    <section>
+      <h2>All books</h2>
+      <form id="search-form" class="toolbar">
+        <input id="s-text" placeholder="Search books" autocomplete="off" aria-label="Search text">
+        <select id="s-by" aria-label="Search by">
+          <option value="title">by title</option>
+          <option value="author">by author</option>
+          <option value="id">by ID</option>
+          <option value="fuzzy">by title, typos allowed</option>
+        </select>
+        <button type="submit" class="primary">Search</button>
+        <button type="button" id="search-clear">Clear</button>
+        <select id="s-sort" aria-label="Sort books">
+          <option value="">Saved order</option>
+          <option value="title">Sort: title A to Z</option>
+          <option value="availability">Sort: most copies first</option>
+        </select>
+      </form>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th><th>Title</th><th>Author</th><th>Category</th><th>Copies</th><th></th>
+            </tr>
+          </thead>
+          <tbody id="books-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- ================= MEMBERS ================= -->
+  <div id="members-page" hidden>
+    <section>
+      <h2 id="member-form-title">Register a member</h2>
+      <form id="member-form">
+        <label>Member ID
+          <input id="m-id" inputmode="numeric" autocomplete="off" required>
+        </label>
+        <label>Name
+          <input id="m-name" autocomplete="off" required>
+        </label>
+        <label>Contact
+          <input id="m-contact" inputmode="tel" autocomplete="off" required>
+        </label>
+        <div class="buttons">
+          <button type="submit" id="member-save-button" class="primary">Register member</button>
+          <button type="button" id="member-cancel-button" hidden>Cancel</button>
+        </div>
+        <p class="note">Warnings and fine rate are set automatically when books are returned.</p>
+      </form>
+      <p id="member-message" role="status"></p>
+    </section>
+
+    <section>
+      <h2>All members</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th><th>Name</th><th>Contact</th><th>Warnings</th><th>Fine rate</th><th></th>
+            </tr>
+          </thead>
+          <tbody id="members-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- ================= ISSUE AND RETURN ================= -->
+  <div id="issues-page" hidden>
+    <section>
+      <h2>Date</h2>
+      <form id="date-form" onsubmit="return false">
+        <label>Day
+          <input id="d-day" inputmode="numeric" autocomplete="off">
+        </label>
+        <label>Month
+          <input id="d-month" inputmode="numeric" autocomplete="off">
+        </label>
+        <label>Year
+          <input id="d-year" inputmode="numeric" autocomplete="off">
+        </label>
+        <p class="note">Used as the issue date and the return date. It starts as today; change it to test late returns.</p>
+      </form>
+    </section>
+
+    <section>
+      <h2>Issue a book</h2>
+      <form id="issue-form">
+        <label>Member ID
+          <input id="i-member" inputmode="numeric" autocomplete="off" required>
+        </label>
+        <label>Book ID
+          <input id="i-book" inputmode="numeric" autocomplete="off" required>
+        </label>
+        <div class="buttons">
+          <button type="submit" class="primary">Issue book</button>
+        </div>
+      </form>
+      <p id="issue-message" role="status"></p>
+    </section>
+
+    <section>
+      <h2>Return a book</h2>
+      <form id="return-form">
+        <label>Member ID
+          <input id="r-member" inputmode="numeric" autocomplete="off" required>
+        </label>
+        <label>Book ID
+          <input id="r-book" inputmode="numeric" autocomplete="off" required>
+        </label>
+        <div class="buttons">
+          <button type="submit" class="primary">Return book</button>
+        </div>
+      </form>
+      <p id="return-message" role="status"></p>
+    </section>
+
+    <section>
+      <h2>Currently issued books</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Member ID</th><th>Member</th><th>Book ID</th><th>Book</th><th>Issued</th><th>Due</th>
+            </tr>
+          </thead>
+          <tbody id="issues-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>Overdue books</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Member ID</th><th>Member</th><th>Book</th><th>Due</th><th>Days overdue</th><th>Fine so far</th>
+            </tr>
+          </thead>
+          <tbody id="overdue-body"></tbody>
+        </table>
+      </div>
+      <p class="note" id="overdue-note">Counted against the date above. The final fine is worked out when the book is returned.</p>
+    </section>
+  </div>
+</main>
+
+<script>
+  // ---------- Shared helpers ----------
+
+  // Shows a message in the given message box. kind is 'success' or 'error'.
+  function showMessage(box, text, kind) {
+    box.textContent = text;
+    box.className = kind;
+  }
+
+  // Sends a request to the server and returns its answer as an object.
+  // With no data it is a GET; with data it is a POST of form fields.
+  async function callServer(url, data) {
+    const options = data ? { method: 'POST', body: new URLSearchParams(data) } : {};
+    const response = await fetch(url, options);
+    return await response.json();
+  }
+
+  const SERVER_DOWN = 'Could not reach the server. Is it still running?';
+
+  // Builds one table cell holding plain text (textContent, never HTML).
+  function makeCell(value) {
+    const cell = document.createElement('td');
+    cell.textContent = value;
+    return cell;
+  }
+
+  // Builds the last table cell with an Edit and a Delete button.
+  function makeActionCell(onEdit, onDelete) {
+    const actions = document.createElement('td');
+    actions.className = 'actions';
+    const editButton = document.createElement('button');
+    editButton.textContent = 'Edit';
+    editButton.addEventListener('click', onEdit);
+    const deleteButton = document.createElement('button');
+    deleteButton.textContent = 'Delete';
+    deleteButton.className = 'danger';
+    deleteButton.addEventListener('click', onDelete);
+    actions.appendChild(editButton);
+    actions.appendChild(deleteButton);
+    return actions;
+  }
+
+  // Fills a table body with a single "empty" row showing a message.
+  function drawEmptyRow(body, text) {
+    const row = document.createElement('tr');
+    const cell = makeCell(text);
+    cell.colSpan = 6;
+    cell.className = 'empty';
+    row.appendChild(cell);
+    body.appendChild(row);
+  }
+
+  // ---------- Tabs ----------
+  const pages = {
+    books: document.getElementById('books-page'),
+    members: document.getElementById('members-page'),
+    issues: document.getElementById('issues-page')
+  };
+  const tabs = {
+    books: document.getElementById('tab-books'),
+    members: document.getElementById('tab-members'),
+    issues: document.getElementById('tab-issues')
+  };
+
+  // Shows one page ('books', 'members' or 'issues') and hides the others,
+  // then reloads that page's data from the server.
+  function showTab(name) {
+    for (const key in pages) {
+      pages[key].hidden = (key !== name);
+      tabs[key].classList.toggle('active', key === name);
+    }
+    if (name === 'books') loadBooks();
+    else if (name === 'members') loadMembers();
+    else refreshIssuePage();
+  }
+  tabs.books.addEventListener('click', () => showTab('books'));
+  tabs.members.addEventListener('click', () => showTab('members'));
+  tabs.issues.addEventListener('click', () => showTab('issues'));
+
+  // =====================================================
+  //                        BOOKS
+  // =====================================================
+  // The ID of the book being edited, or null when the form is adding a new book.
+  let editingId = null;
+
+  const form = document.getElementById('book-form');
+  const formTitle = document.getElementById('form-title');
+  const saveButton = document.getElementById('save-button');
+  const cancelButton = document.getElementById('cancel-button');
+  const messageBox = document.getElementById('message');
+  const booksBody = document.getElementById('books-body');
+  const fields = {
+    id: document.getElementById('f-id'),
+    title: document.getElementById('f-title'),
+    author: document.getElementById('f-author'),
+    category: document.getElementById('f-category'),
+    copies: document.getElementById('f-copies')
+  };
+
+  const searchForm = document.getElementById('search-form');
+  const searchText = document.getElementById('s-text');
+  const searchBy = document.getElementById('s-by');
+  const sortBy = document.getElementById('s-sort');
+
+  // Asks the server for the books, using the current search and sort choices,
+  // and draws the table.
+  async function loadBooks() {
+    const query = new URLSearchParams({
+      search: searchText.value,
+      by: searchBy.value,
+      sort: sortBy.value
+    });
+    try {
+      const answer = await callServer('/api/books?' + query);
+      if (answer.ok === false) {          // the search text was not valid (for example a bad ID)
+        showMessage(messageBox, answer.error, 'error');
+        drawBooks([], true);
+        return;
+      }
+      drawBooks(answer, searchText.value.trim() !== '');
+    } catch (problem) {
+      showMessage(messageBox, SERVER_DOWN, 'error');
+    }
+  }
+
+  // Draws one table row per book. searching is true when a search is active,
+  // so an empty result says "no match" instead of "no books yet".
+  function drawBooks(books, searching) {
+    booksBody.textContent = '';
+    if (books.length === 0) {
+      drawEmptyRow(booksBody, searching ? 'No books match your search.'
+                                        : 'No books in the library yet. Add the first one above.');
+      return;
+    }
+    for (const book of books) {
+      const row = document.createElement('tr');
+      for (const value of [book.id, book.title, book.author, book.category, book.copies]) {
+        row.appendChild(makeCell(value));
+      }
+      if (book.distance !== undefined) {      // only present for a fuzzy search
+        const note = document.createElement('small');
+        note.className = 'distance';
+        note.textContent = book.distance === 0 ? ' exact match'
+                         : ' ' + book.distance + (book.distance === 1 ? ' typo away' : ' typos away');
+        row.children[1].appendChild(note);
+      }
+      row.appendChild(makeActionCell(() => startEditing(book), () => deleteBook(book)));
+      booksBody.appendChild(row);
+    }
+  }
+
+  // Puts the form back to "add a new book" mode with empty fields.
+  function resetForm() {
+    editingId = null;
+    form.reset();
+    fields.id.disabled = false;
+    formTitle.textContent = 'Add a book';
+    saveButton.textContent = 'Add book';
+    cancelButton.hidden = true;
+  }
+
+  // Fills the form with a book so the user can change it.
+  function startEditing(book) {
+    editingId = book.id;
+    fields.id.value = book.id;
+    fields.id.disabled = true;           // the ID cannot be changed
+    fields.title.value = book.title;
+    fields.author.value = book.author;
+    fields.category.value = book.category;
+    fields.copies.value = book.copies;
+    formTitle.textContent = 'Edit book ' + book.id;
+    saveButton.textContent = 'Save changes';
+    cancelButton.hidden = false;
+    showMessage(messageBox, '', '');
+    fields.title.focus();
+  }
+
+  // Runs when the form is submitted: adds a new book or saves the edited one.
+  async function saveBook(event) {
+    event.preventDefault();
+    const data = {
+      id: editingId !== null ? editingId : fields.id.value,
+      title: fields.title.value,
+      author: fields.author.value,
+      category: fields.category.value,
+      copies: fields.copies.value
+    };
+    const url = editingId !== null ? '/api/books/update' : '/api/books';
+    try {
+      const answer = await callServer(url, data);
+      if (answer.ok) {
+        showMessage(messageBox, editingId !== null ? 'Book updated.' : 'Book added.', 'success');
+        resetForm();
+        await loadBooks();
+      } else {
+        showMessage(messageBox, answer.error, 'error');
+      }
+    } catch (problem) {
+      showMessage(messageBox, SERVER_DOWN, 'error');
+    }
+  }
+
+  // Asks for confirmation, then deletes the book.
+  async function deleteBook(book) {
+    if (!confirm('Delete "' + book.title + '"?')) return;
+    try {
+      const answer = await callServer('/api/books/delete', { id: book.id });
+      if (answer.ok) {
+        showMessage(messageBox, 'Book deleted.', 'success');
+        if (editingId === book.id) resetForm();
+        await loadBooks();
+      } else {
+        showMessage(messageBox, answer.error, 'error');
+      }
+    } catch (problem) {
+      showMessage(messageBox, SERVER_DOWN, 'error');
+    }
+  }
+
+  form.addEventListener('submit', saveBook);
+  searchForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    showMessage(messageBox, '', '');
+    loadBooks();
+  });
+  document.getElementById('search-clear').addEventListener('click', () => {
+    searchText.value = '';
+    showMessage(messageBox, '', '');
+    loadBooks();
+  });
+  sortBy.addEventListener('change', loadBooks);
+  // A fuzzy search is always ranked by closeness, so the sort box is switched off for it.
+  searchBy.addEventListener('change', () => {
+    sortBy.disabled = (searchBy.value === 'fuzzy');
+    if (searchText.value.trim() !== '') loadBooks();
+  });
+  cancelButton.addEventListener('click', () => { resetForm(); showMessage(messageBox, '', ''); });
+
+  // =====================================================
+  //                       MEMBERS
+  // =====================================================
+  // The ID of the member being edited, or null when the form is registering a new one.
+  let editingMemberId = null;
+
+  const memberForm = document.getElementById('member-form');
+  const memberFormTitle = document.getElementById('member-form-title');
+  const memberSaveButton = document.getElementById('member-save-button');
+  const memberCancelButton = document.getElementById('member-cancel-button');
+  const memberMessageBox = document.getElementById('member-message');
+  const membersBody = document.getElementById('members-body');
+  const memberFields = {
+    id: document.getElementById('m-id'),
+    name: document.getElementById('m-name'),
+    contact: document.getElementById('m-contact')
+  };
+
+  // Asks the server for all members and draws the table.
+  async function loadMembers() {
+    try {
+      drawMembers(await callServer('/api/members'));
+    } catch (problem) {
+      showMessage(memberMessageBox, SERVER_DOWN, 'error');
+    }
+  }
+
+  // Draws one table row per member. The fine rate is shown like "1.25x".
+  function drawMembers(members) {
+    membersBody.textContent = '';
+    if (members.length === 0) {
+      drawEmptyRow(membersBody, 'No members yet. Register the first one above.');
+      return;
+    }
+    for (const member of members) {
+      const row = document.createElement('tr');
+      const rate = member.multiplier.toFixed(2) + 'x';
+      for (const value of [member.id, member.name, member.contact, member.warnings, rate]) {
+        row.appendChild(makeCell(value));
+      }
+      row.appendChild(makeActionCell(() => startEditingMember(member), () => deleteMember(member)));
+      membersBody.appendChild(row);
+    }
+  }
+
+  // Puts the member form back to "register a new member" mode.
+  function resetMemberForm() {
+    editingMemberId = null;
+    memberForm.reset();
+    memberFields.id.disabled = false;
+    memberFormTitle.textContent = 'Register a member';
+    memberSaveButton.textContent = 'Register member';
+    memberCancelButton.hidden = true;
+  }
+
+  // Fills the member form so the user can change a name or contact.
+  function startEditingMember(member) {
+    editingMemberId = member.id;
+    memberFields.id.value = member.id;
+    memberFields.id.disabled = true;     // the ID cannot be changed
+    memberFields.name.value = member.name;
+    memberFields.contact.value = member.contact;
+    memberFormTitle.textContent = 'Edit member ' + member.id;
+    memberSaveButton.textContent = 'Save changes';
+    memberCancelButton.hidden = false;
+    showMessage(memberMessageBox, '', '');
+    memberFields.name.focus();
+  }
+
+  // Runs when the member form is submitted: registers or saves the edited member.
+  async function saveMember(event) {
+    event.preventDefault();
+    const data = {
+      id: editingMemberId !== null ? editingMemberId : memberFields.id.value,
+      name: memberFields.name.value,
+      contact: memberFields.contact.value
+    };
+    const url = editingMemberId !== null ? '/api/members/update' : '/api/members';
+    try {
+      const answer = await callServer(url, data);
+      if (answer.ok) {
+        showMessage(memberMessageBox,
+                    editingMemberId !== null ? 'Member updated.' : 'Member registered.', 'success');
+        resetMemberForm();
+        await loadMembers();
+      } else {
+        showMessage(memberMessageBox, answer.error, 'error');
+      }
+    } catch (problem) {
+      showMessage(memberMessageBox, SERVER_DOWN, 'error');
+    }
+  }
+
+  // Asks for confirmation, then deletes the member.
+  async function deleteMember(member) {
+    if (!confirm('Delete member "' + member.name + '"?')) return;
+    try {
+      const answer = await callServer('/api/members/delete', { id: member.id });
+      if (answer.ok) {
+        showMessage(memberMessageBox, 'Member deleted.', 'success');
+        if (editingMemberId === member.id) resetMemberForm();
+        await loadMembers();
+      } else {
+        showMessage(memberMessageBox, answer.error, 'error');
+      }
+    } catch (problem) {
+      showMessage(memberMessageBox, SERVER_DOWN, 'error');
+    }
+  }
+
+  memberForm.addEventListener('submit', saveMember);
+  memberCancelButton.addEventListener('click', () => {
+    resetMemberForm();
+    showMessage(memberMessageBox, '', '');
+  });
+
+  // =====================================================
+  //                    ISSUE AND RETURN
+  // =====================================================
+  const dateFields = {
+    day: document.getElementById('d-day'),
+    month: document.getElementById('d-month'),
+    year: document.getElementById('d-year')
+  };
+  const issueForm = document.getElementById('issue-form');
+  const returnForm = document.getElementById('return-form');
+  const issueMessageBox = document.getElementById('issue-message');
+  const returnMessageBox = document.getElementById('return-message');
+  const issuesBody = document.getElementById('issues-body');
+
+  // Puts today's date (from the computer's clock) into the date boxes.
+  function setDateToToday() {
+    const today = new Date();
+    dateFields.day.value = today.getDate();
+    dateFields.month.value = today.getMonth() + 1;   // JavaScript counts months from 0
+    dateFields.year.value = today.getFullYear();
+  }
+
+  // Asks the server for the books that are issued right now and draws the table.
+  async function loadIssues() {
+    try {
+      drawIssues(await callServer('/api/issues'));
+    } catch (problem) {
+      showMessage(issueMessageBox, SERVER_DOWN, 'error');
+    }
+  }
+
+  // Draws one table row per issued book.
+  function drawIssues(list) {
+    issuesBody.textContent = '';
+    if (list.length === 0) {
+      drawEmptyRow(issuesBody, 'No books are issued right now.');
+      return;
+    }
+    for (const item of list) {
+      const row = document.createElement('tr');
+      for (const value of [item.memberId, item.memberName, item.bookId,
+                           item.bookTitle, item.issued, item.due]) {
+        row.appendChild(makeCell(value));
+      }
+      issuesBody.appendChild(row);
+    }
+  }
+
+  const overdueBody = document.getElementById('overdue-body');
+
+  // Asks the server which books are overdue on the date in the date boxes.
+  // If the date is wrong, the table is cleared and the error shows in the issue message.
+  async function loadOverdue() {
+    const query = new URLSearchParams({
+      day: dateFields.day.value,
+      month: dateFields.month.value,
+      year: dateFields.year.value
+    });
+    overdueBody.textContent = '';
+    try {
+      const response = await fetch('/api/overdue?' + query);
+      const answer = await response.json();
+      if (answer.ok === false) {
+        drawEmptyRow(overdueBody, answer.error);
+        return;
+      }
+      drawOverdue(answer);
+    } catch (problem) {
+      showMessage(issueMessageBox, SERVER_DOWN, 'error');
+    }
+  }
+
+  // Draws one table row per overdue book.
+  function drawOverdue(list) {
+    overdueBody.textContent = '';
+    if (list.length === 0) {
+      drawEmptyRow(overdueBody, 'Nothing is overdue on this date.');
+      return;
+    }
+    for (const item of list) {
+      const row = document.createElement('tr');
+      const fine = 'Rs ' + item.fine.toFixed(2);
+      for (const value of [item.memberId, item.memberName, item.bookTitle,
+                           item.due, item.daysOverdue, fine]) {
+        row.appendChild(makeCell(value));
+      }
+      overdueBody.appendChild(row);
+    }
+  }
+
+  // Reloads both tables on the Issue & return page.
+  async function refreshIssuePage() {
+    await loadIssues();
+    await loadOverdue();
+  }
+
+  // Runs when the issue form is submitted.
+  async function issueBook(event) {
+    event.preventDefault();
+    const data = {
+      memberId: document.getElementById('i-member').value,
+      bookId: document.getElementById('i-book').value,
+      day: dateFields.day.value,
+      month: dateFields.month.value,
+      year: dateFields.year.value
+    };
+    try {
+      const answer = await callServer('/api/issues/issue', data);
+      if (answer.ok) {
+        showMessage(issueMessageBox, 'Book issued. Due on ' + answer.due + '.', 'success');
+        issueForm.reset();
+        await refreshIssuePage();
+      } else {
+        showMessage(issueMessageBox, answer.error, 'error');
+      }
+    } catch (problem) {
+      showMessage(issueMessageBox, SERVER_DOWN, 'error');
+    }
+  }
+
+  // Turns the server's return details into one sentence for the librarian.
+  function describeReturn(answer) {
+    let text;
+    if (answer.wasLate) {
+      text = 'Returned ' + answer.daysLate + ' day(s) late. Fine: Rs '
+           + answer.fine.toFixed(2) + ' (rate ' + answer.multiplierUsed.toFixed(2) + 'x). ';
+    } else {
+      text = 'Returned on time. No fine. ';
+    }
+    text += 'Warnings: ' + answer.warningsBefore + ' to ' + answer.warningsAfter
+          + '. Fine rate now ' + answer.newMultiplier.toFixed(2) + 'x.';
+    return text;
+  }
+
+  // Runs when the return form is submitted.
+  async function returnBook(event) {
+    event.preventDefault();
+    const data = {
+      memberId: document.getElementById('r-member').value,
+      bookId: document.getElementById('r-book').value,
+      day: dateFields.day.value,
+      month: dateFields.month.value,
+      year: dateFields.year.value
+    };
+    try {
+      const answer = await callServer('/api/issues/return', data);
+      if (answer.ok) {
+        showMessage(returnMessageBox, describeReturn(answer), 'success');
+        returnForm.reset();
+        await refreshIssuePage();
+      } else {
+        showMessage(returnMessageBox, answer.error, 'error');
+      }
+    } catch (problem) {
+      showMessage(returnMessageBox, SERVER_DOWN, 'error');
+    }
+  }
+
+  issueForm.addEventListener('submit', issueBook);
+  returnForm.addEventListener('submit', returnBook);
+  setDateToToday();
+  for (const key in dateFields) {
+    dateFields[key].addEventListener('change', loadOverdue);
+  }
+
+  // Start on the books page.
+  showTab('books');
+</script>
+</body>
+</html>
