@@ -17,6 +17,8 @@ const int MAX_CONTACT_LENGTH = 20;  // longest allowed contact number
 const double DEFAULT_FINE_MULTIPLIER = 1.0;   // new members pay the normal rate
 const int SORT_BY_TITLE = 1;          // sort mode: A to Z by title
 const int SORT_BY_AVAILABILITY = 2;   // sort mode: most copies first
+const int MAX_EDIT_DISTANCE = 2;      // fuzzy search allows up to this many typos
+const int MIN_FUZZY_QUERY_LENGTH = 3; // shortest fuzzy search text we accept
 const int LOAN_DAYS = 14;             // days a member may keep a book
 const int MIN_YEAR = 2000;            // earliest year we accept
 const int MAX_YEAR = 2100;            // latest year we accept
@@ -645,19 +647,136 @@ void showSortedBooks(Book books[], int bookCount, int mode) {
     }
 }
 
+// Takes: three whole numbers by value. Returns: the smallest of them.
+// Changes: nothing.
+int minOfThree(int a, int b, int c) {
+    int smallest = a;
+    if (b < smallest) smallest = b;
+    if (c < smallest) smallest = c;
+    return smallest;
+}
+
+// Takes: two strings by value. Returns: the edit distance (Levenshtein
+// distance): the fewest single-character changes (insert a letter, delete a
+// letter, or replace a letter) needed to turn one string into the other.
+// Upper and lower case are treated as the same. Changes: nothing.
+// Algorithm: table[i][j] holds the distance between the first i letters of a
+// and the first j letters of b. We fill the table one cell at a time.
+int editDistance(string a, string b) {
+    a = toLowerText(a);
+    b = toLowerText(b);
+    int lengthA = a.length();
+    int lengthB = b.length();
+    if (lengthA > MAX_TEXT_LENGTH || lengthB > MAX_TEXT_LENGTH) {
+        return MAX_TEXT_LENGTH * 2;   // too long for our table: treat as far apart
+    }
+
+    int table[MAX_TEXT_LENGTH + 1][MAX_TEXT_LENGTH + 1];
+
+    // Turning i letters into nothing takes i deletions; nothing into j letters
+    // takes j insertions.
+    for (int i = 0; i <= lengthA; i++) table[i][0] = i;
+    for (int j = 0; j <= lengthB; j++) table[0][j] = j;
+
+    for (int i = 1; i <= lengthA; i++) {
+        for (int j = 1; j <= lengthB; j++) {
+            int cost = (a[i - 1] == b[j - 1]) ? 0 : 1;   // same letter costs 0
+            int deleteCost = table[i - 1][j] + 1;
+            int insertCost = table[i][j - 1] + 1;
+            int replaceCost = table[i - 1][j - 1] + cost;
+            table[i][j] = minOfThree(deleteCost, insertCost, replaceCost);
+        }
+    }
+    return table[lengthA][lengthB];
+}
+
+// Takes: the search text and a title, both by value.
+// Returns: the smallest edit distance between the search text and either the
+// whole title or any single word of the title (so "hobit" finds "The Hobbit").
+// Changes: nothing.
+int bestTitleDistance(string query, string title) {
+    int best = editDistance(query, title);
+    string word = "";
+    for (int i = 0; i <= (int)title.length(); i++) {
+        if (i == (int)title.length() || title[i] == ' ') {
+            if (word.length() > 0) {
+                int d = editDistance(query, word);
+                if (d < best) best = d;
+            }
+            word = "";
+        } else {
+            word += title[i];
+        }
+    }
+    return best;
+}
+
+// Takes: books array and count by value (we only read them).
+// Returns: nothing. Changes: nothing (prints the close matches, best first).
+void fuzzySearchBooks(Book books[], int bookCount) {
+    cout << "\n--- Fuzzy Search by Title ---" << endl;
+    string query = readText("Search for (typos allowed): ");
+    if ((int)query.length() < MIN_FUZZY_QUERY_LENGTH) {
+        cout << "Please type at least " << MIN_FUZZY_QUERY_LENGTH
+             << " characters." << endl;
+        return;
+    }
+
+    // Two matching arrays: the position of each matching book, and how far
+    // away it is.
+    int matchIndex[MAX_BOOKS];
+    int matchDistance[MAX_BOOKS];
+    int matchCount = 0;
+    for (int i = 0; i < bookCount; i++) {
+        int d = bestTitleDistance(query, books[i].title);
+        if (d <= MAX_EDIT_DISTANCE) {
+            matchIndex[matchCount] = i;
+            matchDistance[matchCount] = d;
+            matchCount++;
+        }
+    }
+
+    // Bubble sort the matches so the closest (smallest distance) come first.
+    for (int pass = 0; pass < matchCount - 1; pass++) {
+        for (int i = 0; i < matchCount - 1 - pass; i++) {
+            if (matchDistance[i] > matchDistance[i + 1]) {
+                int tempDistance = matchDistance[i];
+                matchDistance[i] = matchDistance[i + 1];
+                matchDistance[i + 1] = tempDistance;
+                int tempIndex = matchIndex[i];
+                matchIndex[i] = matchIndex[i + 1];
+                matchIndex[i + 1] = tempIndex;
+            }
+        }
+    }
+
+    if (matchCount == 0) {
+        cout << "No close matches found (up to " << MAX_EDIT_DISTANCE
+             << " typos allowed)." << endl;
+        return;
+    }
+    cout << "Closest first (the number is how many typos away):" << endl;
+    for (int i = 0; i < matchCount; i++) {
+        cout << "[" << matchDistance[i] << "] ";
+        printBook(books[matchIndex[i]]);
+    }
+}
+
 // Takes: books array and count by value. Shows the search and sort menu until
 // the user chooses 0. Changes: nothing (searching and sorting only display).
 void searchSortMenu(Book books[], int bookCount) {
     while (true) {
         cout << "\n=== Search and Sort Books ===" << endl;
         cout << "1. Search by ID\n2. Search by title\n3. Search by author\n"
-             << "4. Sort by title\n5. Sort by availability\n0. Back" << endl;
-        int choice = readInt("Choose: ", 0, 5);
+             << "4. Sort by title\n5. Sort by availability\n"
+             << "6. Fuzzy search by title (typos allowed)\n0. Back" << endl;
+        int choice = readInt("Choose: ", 0, 6);
         if (choice == 1) searchBooksById(books, bookCount);
         else if (choice == 2) searchBooksByText(books, bookCount, true);
         else if (choice == 3) searchBooksByText(books, bookCount, false);
         else if (choice == 4) showSortedBooks(books, bookCount, SORT_BY_TITLE);
         else if (choice == 5) showSortedBooks(books, bookCount, SORT_BY_AVAILABILITY);
+        else if (choice == 6) fuzzySearchBooks(books, bookCount);
         else return;
     }
 }
