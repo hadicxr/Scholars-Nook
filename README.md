@@ -162,9 +162,9 @@ press ctrl+f and search for these:
 
 ## made by
 
-abdul hadi qureshi, reg. no. 585186, section CS16E
+hadi qureshi, cms id 585186, section CS16E
 
-BS computer science, first year, SEECS, NUST, Islamabad. CS110 semester project, built solo.
+BS computer science, first semester, SEECS, NUST, Islamabad. CS110 semester project, built solo.
 
 ## acknowledgements
 
